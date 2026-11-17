@@ -122,7 +122,7 @@ class AgentHarnessPackagingTests(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, msg=result.stderr)
             content = output_path.read_text()
-            self.assertIn('name: >-\n  cli-anything-mubu', content)
+            self.assertIn('name: >-\n  mubu-cli', content)
             self.assertIn("## Command Groups", content)
             self.assertIn("### Discover", content)
             self.assertNotIn("### Cli", content)

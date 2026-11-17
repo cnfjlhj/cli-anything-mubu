@@ -4,6 +4,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+# New modules resolve from the canonical tree without another compatibility shim.
+__path__.append(str(Path(__file__).resolve().parents[2] / "agent-harness" / "cli_anything" / "mubu"))
 
 def _load_canonical_module():
     canonical_path = Path(__file__).resolve().parents[2] / "agent-harness" / "cli_anything" / "mubu" / "__init__.py"

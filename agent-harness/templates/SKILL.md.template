@@ -2,104 +2,120 @@
 name: >-
   {{ skill_name }}
 description: >-
-  {{ skill_description }}
+  操作用户的幕布：读取、搜索、Markdown 新建文档、创建或移动文件夹与文档、节点编辑，以及目录整理和跨文档关联导航。使用独立 mubu-cli；用户描述意图，Agent 制定方案、按批次确认后执行并回读验证。
 ---
 
-# {{ skill_name }}
+# mubu-cli
 
-{{ skill_intro }}
+幕布是用户的输入和阅读界面。Agent 承担费时的结构整理，不要求用户先整理内容或学习命令。CLI 运行时独立，云端操作复用本机桌面端认证，不调用官方 MCP。
 
-## Installation
+## 工作原则
 
-This CLI is packaged from the canonical `agent-harness` source tree:
+1. 先理解用户意图，再查看与本次任务相关的目录和内容。不要默认扫描整个知识库。
+2. 分清**归属**和**关联**：归属决定放在哪个目录，关联通过链接或导航文档表达。有关联不代表必须搬到一起。
+3. 默认整理目录和建立关联导航，不重写原文。不要把个人日记、匿名材料或其他私密内容外传。
+4. 多步整理先展示目标、来源与去向、创建和编辑清单、原文是否受影响；用户整批确认后执行。新增范围、冲突及删除另行确认，不逐条打断已批准范围。
+5. 默认预览；明确批准后才用 `--execute`。预览不是执行成功。执行成功也不能只看 API code，必须核对结果。
+6. 不承诺一键回滚、事务原子性或实时双向同步。多步任务失败后保留进度，先核对已知 ID 和云端状态，不盲目重复创建。
 
-```bash
-pip install -e .
-```
+## 环境与入口
 
-**Prerequisites:**
-- Python 3.10+
-- An active Mubu desktop session on this machine
-- Local Mubu profile data available to the CLI
-- Set `MUBU_DAILY_FOLDER` if you want no-argument daily helpers
-
-## Entry Points
-
-```bash
-cli-anything-{{ software_name }}
-python -m cli_anything.{{ software_name }}
-```
-
-When invoked without a subcommand, the CLI enters an interactive REPL session.
+- 优先使用已安装的 `mubu-cli`。需要重装时，先定位仓库，在项目既有环境中安装，例如从仓库执行 `.venv/bin/python -m pip install -e .`。依赖包括 Click 和 Mistune 3，不默认改全局 Python。
+- 主入口 `mubu-cli`；兼容入口 `cli-anything-mubu`；模块入口 `python -m cli_anything.mubu`。
+- 无参数会进入 REPL，不要把它用作无人值守检查；用 `--help` 或具体子命令。
+- 云端能力需要桌面端留下的有效认证；并非所有操作都要求桌面端进程当前运行。认证失败先运行 `mubu-cli doctor --json` 自行定位。
+- 本地数据可用 `MUBU_DATA_ROOT`、`MUBU_STORAGE_ROOT`、`MUBU_BACKUP_ROOT`、`MUBU_LOG_ROOT` 覆盖；`MUBU_DAILY_FOLDER` 是每日笔记目录引用。
+- 保留 TLS 校验；不要输出 token、手机号或邮箱。不要在计划或日志中保存认证信息。
 
 ## Command Groups
 
-{% for group in command_groups %}
-### {{ group.name }}
+### Workspace
 
-{{ group.description }}
+这是整篇文档和目录管理的主要入口，结果始终为 JSON；可显式加 `--json`。
 
-| Command | Description |
-|---------|-------------|
-{% for cmd in group.commands %}
-| `{{ cmd.name }}` | {{ cmd.description }} |
-{% endfor %}
+| Command | 用途 |
+|---|---|
+| `workspace account` | 查询允许展示的账号字段，不返回认证或联系方式。 |
+| `workspace list --folder-id ID` | 读取指定云端目录。根目录 ID 为 `0`。 |
+| `workspace read DOC_ID` | 读取最新云端节点定义。 |
+| `workspace search '关键词' --folder-id ID` | 使用云端目录查询的关键词合同；不声称它是全库正文检索。 |
+| `workspace create-document --title '标题' --markdown-file note.md --folder-id ID` | 预览 Markdown 导入，执行时先根目录导入，再按 ID 移入目标目录。 |
+| `workspace create-folder --name '目录' --folder-id ID` | 预览建子目录；同名默认失败，明确 `--reuse` 才复用唯一同名目录。 |
+| `workspace move-document DOC_ID --from-folder-id OLD --to-folder-id NEW` | 按文档身份移动，并验证新旧位置。 |
+| `workspace move-folder FOLDER_ID --from-folder-id OLD --to-folder-id NEW` | 移动文件夹；拒绝移入自身或后代。 |
+| `workspace plan spec.json --out approved-plan.json` | 只读预检并冻结具体操作和来源快照。 |
+| `workspace apply approved-plan.json` | 只展示冻结计划，不读取认证、不写云端。 |
+| `workspace apply approved-plan.json --execute` | 执行已确认批次，持久记录每步进度。 |
+| `workspace status approved-plan.json` | 本地查询批次进度，不发网络请求。 |
 
-{% endfor %}
-## Recommended Agent Workflow
+新建、移动命令没有 `--execute` 时均为预览。单步命令适合明确的小操作；体系整理使用冻结批次，避免在确认和执行之间重新解释操作范围。
 
-```text
-discover daily-current '<daily-folder-ref>' --json
-        ->
-inspect daily-nodes '<daily-folder-ref>' --query '<anchor>' --json
-        ->
-session use-doc '<doc_path>'
-        ->
-mutate update-text / create-child / delete-node --json
-        ->
---execute only after payload inspection
+### Discover
+
+本地发现只代表可取得的本地快照，不保证覆盖全部云端资料。
+
+| Command | 用途 |
+|---|---|
+| `docs` | 本地已有文档快照。 |
+| `folders` | 本地可解析目录元数据。 |
+| `recent` | 最近活动。 |
+| `daily-current` | 解析当前每日文档。 |
+| `path-docs` | 根据已有路径查文档。 |
+
+### Inspect
+
+使用 `inspect search` 进行本地备份正文检索；使用 `inspect links` 提取已有链接；写节点前用 `inspect doc-nodes` 查看最新目标，明确区分本地与云端结果。
+
+### Mutate
+
+`mutate create-child`、`mutate update-text`、`mutate delete-node` 用于现有文档内的节点操作。优先明确 `--node-id` / `--parent-node-id`，先看预览，再按授权执行。`delete-node` 删除整棵子树；即使写回相同文本，也可能推进版本历史。
+兼容的短命令 `update-text`、`create-child`、`delete-node` 仍可使用，但新工作流优先用分组命令。
+
+### Workflow
+
+`workflow daily-open`、`today-scan`、`pick`、`ctx`、`append`、`capture` 支持当前文档和节点工作流。`workflow today-start` 默认仅预览创建计划，只有 `--execute` 才创建每日文档；旧 `--dry-run` 仍兼容，不能与 `--execute` 同用。
+
+### Session
+
+| Command | 用途 |
+|---|---|
+| `status` | 当前文档、节点和历史状态。 |
+| `state-path` | 查询状态文件路径。 |
+| `use-doc` / `use-node` | 选定上下文。 |
+| `history` | 查看本地命令历史。 |
+
+## 批次格式与执行
+
+先写任务专属的 spec；它只能有 `steps`，每步有唯一 `step` 名称和以下一种 `op`：
+
+```json
+{
+  "steps": [
+    {"step": "area", "op": "folder-create", "name": "主题导航", "folder_id": "0"},
+    {"step": "index", "op": "document-create", "title": "入口", "folder_id": "$area", "markdown": "# 入口\n- [已有笔记](https://mubu.com/docDOCUMENT_ID)"},
+    {"step": "relocate", "op": "document-move", "id": "DOCUMENT_ID", "from_folder_id": "SOURCE_ID", "to_folder_id": "$area"}
+  ]
+}
 ```
 
-## Safety Rules
+- `$area` 引用前面创建步骤返回的对象 ID；只能引用前面的正确类型对象，不能用于正文模板替换。
+- `folder-move` 与 `document-move` 使用相同的 `id`、`from_folder_id`、`to_folder_id` 字段。
+- 预检冻结来源信息、目标目录及祖先路径；执行前发现外部改名或移动就停止，不拿旧快照覆盖用户的新内容。批次中已批准的目录移动会更新后续步骤的预期路径。
+- 冻结计划后向用户展示中文方案和具体清单；确认后执行同一计划文件，不悄悄替换正文或目标。
+- 计划、receipt 可能包含私密正文，必须留在本地任务目录；生成的计划与进度文件权限为 `0600`，不要提交 Git 或公开发布。
+- 进度文件位于 CLI 状态目录下的 `operations/`。已完成步骤不会重复执行。`needs_reconciliation` 表示停止并核对，不能当作成功或直接重试；返回值可能包含已创建对象的 ID。
+- 不要直接编辑 receipt 来伪造完成状态。需要恢复时先核对云端，再制定剩余操作的新计划并确认授权范围。
+- workspace 批次不提供删除。删除必须单独制定方案、确认影响和备份。
 
-1. Prefer grouped commands for agent use; flat legacy commands remain for compatibility.
-2. Use `--json` whenever an agent will parse the output.
-3. Prefer `discover` or `inspect` commands before any `mutate` command.
-4. Live mutations are dry-run by default and only execute with `--execute`.
-5. Prefer `--node-id` and `--parent-node-id` over text matching.
-6. `delete-node` removes the full targeted subtree.
-7. Even same-text updates can still advance document version history.
-8. Pass a daily-folder reference explicitly or set `MUBU_DAILY_FOLDER` before using no-arg daily helpers.
+## Markdown 合同与验收
 
-## Examples
+支持标题层级、段落、嵌套列表、强调、代码文本和绝对 http(s)/mailto 链接。代码保留文本与换行，不保留语法高亮；列表保留层级，不保留 Markdown 排版。图片、表格、原始 HTML、引用块和相对链接目前明确拒绝，不能静默舍弃。
 
-{% for example in examples %}
-### {{ example.title }}
+创建后核对正文文本、链接目标与层级；移动后按 ID 核对新位置和旧目录中消失，不用复制后删除冒充移动。不要把本地单元测试说成云端验收；每次说明实际验证范围。
 
-{{ example.description }}
+## 维护
 
-```bash
-{{ example.code }}
-```
-
-{% endfor %}
-## Session State
-
-The CLI maintains lightweight session state in JSON:
-
-- `current_doc`
-- `current_node`
-- local command history
-
-Use the `session` command group to inspect or update this state.
-
-## For AI Agents
-
-1. Start with `discover` or `inspect`, not `mutate`.
-2. Use `session status --json` to recover persisted context.
-3. Use grouped commands in generated prompts and automation.
-4. Verify postconditions after any live mutation.
-5. Read the package `TEST.md` and `README.md` when stricter operational detail is needed.
+本文件由 `agent-harness/templates/SKILL.md.template` 生成；只在该源模板维护操作说明，再运行 `python agent-harness/skill_generator.py agent-harness` 更新打包版。根目录和兼容目录的 SKILL 文件仅指向这一份操作说明。
 
 ## Version
 

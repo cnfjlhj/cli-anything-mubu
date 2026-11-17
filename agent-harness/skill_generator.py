@@ -234,7 +234,7 @@ def extract_cli_metadata(harness_path: str) -> SkillMetadata:
     cli_file = software_dir / f"{software_name}_cli.py"
     command_groups = extract_commands_from_cli(cli_file) if cli_file.exists() else []
     examples = generate_examples(software_name, command_groups)
-    skill_name = f"cli-anything-{software_name}"
+    skill_name = "mubu-cli" if software_name == "mubu" else f"cli-anything-{software_name}"
     skill_description = f"Command-line interface for {_format_display_name(software_name)} - {skill_intro[:100]}..."
 
     return SkillMetadata(
@@ -360,6 +360,10 @@ def generate_skill_md_simple(metadata: SkillMetadata) -> str:
 
 
 def generate_skill_md(metadata: SkillMetadata, template_path: Optional[str] = None) -> str:
+    if metadata.software_name == "mubu" and template_path is None:
+        # Mubu's workflow guide has one maintained source and no Jinja dependency.
+        source = Path(__file__).parent / "templates" / "SKILL.md.template"
+        return source.read_text(encoding="utf-8").replace("{{ skill_name }}", metadata.skill_name).replace("{{ version }}", metadata.version)
     try:
         from jinja2 import Environment, FileSystemLoader
     except ImportError:
