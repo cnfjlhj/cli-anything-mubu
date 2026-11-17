@@ -296,6 +296,20 @@ class WorkspaceCLITests(unittest.TestCase):
         self.assertTrue(json.loads(result.output)["dry_run"])
         self.assertEqual(api.writes, [])
 
+    def test_single_step_result_exposes_new_id_for_readback(self):
+        api = FakeAPI()
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch("cli_anything.mubu.workspace_commands.WorkspaceAPI", return_value=api),
+            mock.patch.dict("os.environ", {"CLI_ANYTHING_MUBU_STATE_DIR": tmp}),
+        ):
+            result = CliRunner().invoke(cli, ["workspace", "create-folder", "--name", "New", "--folder-id", "a", "--execute", "--json"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        payload = json.loads(result.output)
+        self.assertEqual(payload["status"], "completed")
+        item_id = payload["steps"]["operation"]["result"]["id"]
+        self.assertEqual(api.find_item("a", "folder", item_id)["name"], "New")
+
     def test_apply_without_execute_never_loads_auth(self):
         api = FakeAPI()
         with tempfile.TemporaryDirectory() as tmp:

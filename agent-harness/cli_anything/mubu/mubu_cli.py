@@ -12,6 +12,7 @@ import click
 import mubu_probe
 from cli_anything.mubu import __version__
 from cli_anything.mubu.utils import ReplSkin
+from cli_anything.mubu.workspace_commands import workspace
 
 
 CONTEXT_SETTINGS = {"ignore_unknown_options": True, "allow_extra_args": True}
@@ -1208,6 +1209,7 @@ def workflow_daily_open(ctx: click.Context, folder_ref: tuple[str, ...], json_ou
 
 @workflow.command("today-start")
 @click.argument("folder_ref", nargs=-1)
+@click.option("--execute", is_flag=True, help="Create today's document only after approving the preview.")
 @click.option("--dry-run", is_flag=True, help="Plan the copy and rename workflow without creating a document.")
 @click.option("--api-host", default=mubu_probe.DEFAULT_API_HOST, show_default=True)
 @click.option("--json", "json_output", is_flag=True, help="Emit the today-start workflow result as JSON.")
@@ -1215,11 +1217,15 @@ def workflow_daily_open(ctx: click.Context, folder_ref: tuple[str, ...], json_ou
 def workflow_today_start(
     ctx: click.Context,
     folder_ref: tuple[str, ...],
+    execute: bool,
     dry_run: bool,
     api_host: str,
     json_output: bool,
 ) -> int:
     """Create or open today's daily document from the latest dated template panel."""
+    if execute and dry_run:
+        raise click.ClickException("--execute and --dry-run cannot be combined")
+    dry_run = not execute
     raw_value = joined_text(folder_ref)
     try:
         resolved_folder_ref, docs, folder = resolve_daily_folder_documents(raw_value)
@@ -1921,6 +1927,7 @@ def create_legacy_command(command_name: str, help_text: str) -> click.Command:
 for _command_name, _help_text in LEGACY_COMMANDS.items():
     cli.add_command(create_legacy_command(_command_name, _help_text))
 
+cli.add_command(workspace)
 
 def dispatch(argv: list[str] | None = None, prog_name: str | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)

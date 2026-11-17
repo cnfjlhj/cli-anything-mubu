@@ -43,6 +43,7 @@ setup(
     },
     entry_points={
         "console_scripts": [
+            "mubu-cli=cli_anything.mubu.mubu_cli:entrypoint",
             "cli-anything-mubu=cli_anything.mubu.mubu_cli:entrypoint",
         ]
     },

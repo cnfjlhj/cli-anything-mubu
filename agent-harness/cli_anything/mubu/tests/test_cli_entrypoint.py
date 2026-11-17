@@ -598,7 +598,7 @@ class CliEntrypointTests(unittest.TestCase):
                     mock.patch("cli_anything.mubu.mubu_cli.mubu_probe.perform_rename_document", return_value=rename_result),
                     contextlib.redirect_stdout(stdout),
                 ):
-                    result = dispatch(["workflow", "today-start", "--json"], prog_name="mubu-cli")
+                    result = dispatch(["workflow", "today-start", "--execute", "--json"], prog_name="mubu-cli")
 
                 self.assertEqual(result, 0)
                 payload = json.loads(stdout.getvalue())

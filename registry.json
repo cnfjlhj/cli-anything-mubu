@@ -6,7 +6,7 @@
   "license": "MIT",
   "language": "python",
   "runtime": "python>=3.10",
-  "dependencies": ["click>=8.0"],
+  "dependencies": ["click>=8.0", "mistune>=3.0,<4", "beautifulsoup4>=4.12,<5", "Pillow>=10,<13"],
   "entry_point": "mubu-cli",
   "module_entry": "cli_anything.mubu.mubu_cli:entrypoint",
   "install": "pip install -e agent-harness/",
@@ -38,6 +38,11 @@
       "delete-node",
       "update-text"
     ],
+    "workspace": [
+      "account", "list", "read", "search", "create-document", "create-folder",
+      "move-document", "move-folder", "plan", "apply", "status"
+    ],
+    "workflow": ["daily-open", "today-start", "today-scan", "pick", "ctx", "append", "capture"],
     "session": [
       "status",
       "state-path",

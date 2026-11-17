@@ -1,32 +1,10 @@
-# cli-anything-mubu
+# mubu-cli packaged harness
 
-Canonical packaged entrypoint for the Mubu live bridge.
+`mubu-cli` is the primary command. `cli-anything-mubu` and `python -m cli_anything.mubu` use the same CLI. With no arguments, the CLI opens an interactive REPL; use `--help` or a subcommand in automation.
 
-This package lives in the CLI-Anything-aligned harness tree and exposes:
+- `workspace`: cloud reads, Markdown creation, folder and document moves, and preview/apply/status for approved batches.
+- `discover` and `inspect`: locate documents, read node IDs, and search local backups.
+- `mutate`: preview and verify individual node edits.
+- `workflow` and `session`: daily capture and local session context.
 
-- `cli-anything-mubu` console script
-- `python -m cli_anything.mubu`
-- default REPL when no subcommand is supplied
-- REPL banner with app version, packaged skill path, and history path
-- persisted `current-doc` and `current-node` REPL context
-- grouped `discover` / `inspect` / `mutate` / `session` commands
-
-Daily helpers are now explicit by default:
-
-- pass a daily-folder reference to `discover daily-current`, `inspect daily-nodes`, or `session use-daily`
-- or set `MUBU_DAILY_FOLDER` if you want those helpers to work without an argument
-
-Canonical source paths:
-
-- `agent-harness/mubu_probe.py`
-- `agent-harness/cli_anything/mubu/...`
-
-Compatibility wrappers remain at:
-
-- `mubu_probe.py`
-- `cli_anything/mubu/...`
-
-Primary operator documentation remains at the project root:
-
-- `README.md`
-- `SKILL.md`
+Agents should read [the main Skill](skills/SKILL.md) and [the basic operations reference](skills/references/basic-operations.md). Both ship with the package. Cloud operations reuse a valid local Mubu desktop session and do not call the official MCP.

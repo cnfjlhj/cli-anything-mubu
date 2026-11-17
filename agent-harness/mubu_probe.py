@@ -449,7 +449,7 @@ def normalize_folder_record(raw: dict[str, Any]) -> dict[str, Any]:
 def load_folders(storage_root: Path = DEFAULT_STORAGE_ROOT) -> list[dict[str, Any]]:
     records = load_collection_records(
         storage_root,
-        "mubu_desktop_app-rxdb-2-folders*/*",
+        "mubu_desktop_app*-rxdb-*-folders*/*",
         lambda obj: "|o" in obj and isinstance(obj.get("id"), str),
     )
     return [normalize_folder_record(record) for record in dedupe_latest_records(records, timestamp_fields=["|n", "|t", "|v"])]
@@ -459,7 +459,7 @@ def normalize_document_meta_record(raw: dict[str, Any]) -> dict[str, Any]:
     created_at = raw.get("|e") if isinstance(raw.get("|e"), int) else None
     updated_at = max(numeric_values(raw.get("|m"), raw.get("|B"), raw.get("|z"), raw.get("|e")), default=None)
     return {
-        "doc_id": raw.get("id"),
+        "doc_id": raw.get("id") or raw.get("_id"),
         "folder_id": raw.get("|h") or "0",
         "title": raw.get("|n"),
         "created_at": created_at,
@@ -667,9 +667,10 @@ def load_document_metas(
 ) -> list[dict[str, Any]]:
     records = load_collection_records(
         storage_root,
-        "mubu_desktop_app-rxdb-1-document_meta*/*",
-        lambda obj: "|n" in obj and "|h" in obj and isinstance(obj.get("id"), str),
+        "mubu_desktop_app*-rxdb-*-document_meta*/*",
+        lambda obj: "|n" in obj and "|h" in obj and isinstance(obj.get("id") or obj.get("_id"), str),
     )
+    records = [dict(record, id=record.get("id") or record["_id"]) for record in records]
     metas = [
         normalize_document_meta_record(record)
         for record in dedupe_latest_records(records, timestamp_fields=["|m", "|B", "|z", "|e"])
@@ -1165,7 +1166,7 @@ def normalize_user_record(raw: dict[str, Any]) -> dict[str, Any]:
 def load_users(storage_root: Path = DEFAULT_STORAGE_ROOT) -> list[dict[str, Any]]:
     records = load_collection_records(
         storage_root,
-        "mubu_desktop_app-rxdb-1-users*/*",
+        "mubu_desktop_app*-rxdb-*-users*/*",
         lambda obj: isinstance(obj.get("id"), int) and isinstance(obj.get("|u"), str),
     )
     users = [

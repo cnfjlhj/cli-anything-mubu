@@ -22,10 +22,10 @@ description: >-
 
 ## 环境与入口
 
-- 优先使用已安装的 `mubu-cli`；若 PATH 找不到，检查 `"$HOME/.local/bin/mubu-cli" --help`，不要立即重装或改全局 PATH。需要重装时，先定位仓库，在项目既有环境中安装，例如从仓库执行 `.venv/bin/python -m pip install -e .`。依赖包括 Click、Mistune 3、Beautiful Soup 4 和 Pillow，不默认改全局 Python。
+- 优先使用已安装的 `mubu-cli`；若 PATH 找不到，检查 `"$HOME/.local/bin/mubu-cli" --help`，不要立即重装或改全局 PATH。需要重装时，先定位仓库，在项目既有环境中安装，例如从仓库执行 `.venv/bin/python -m pip install -e agent-harness/`。依赖包括 Click、Mistune 3、Beautiful Soup 4 和 Pillow，不默认改全局 Python。
 - 主入口 `mubu-cli`；兼容入口 `cli-anything-mubu`；模块入口 `python -m cli_anything.mubu`。
 - 无参数会进入 REPL，不要把它用作无人值守检查；用 `--help` 或具体子命令。
-- 云端能力需要桌面端留下的有效认证；并非所有操作都要求桌面端进程当前运行。认证失败先运行 `mubu-cli doctor --json` 自行定位。
+- 云端能力需要桌面端留下的有效认证，不要求桌面进程一直运行。`doctor --json` 的 `active_user` 只检查本地认证是否存在；用 `workspace account --json` 确认能否实际访问云端。
 - 本地数据可用 `MUBU_DATA_ROOT`、`MUBU_STORAGE_ROOT`、`MUBU_BACKUP_ROOT`、`MUBU_LOG_ROOT` 覆盖；`MUBU_DAILY_FOLDER` 是每日笔记目录引用。
 - 保留 TLS 校验；不要输出 token、手机号或邮箱。不要在计划或日志中保存认证信息。
 
@@ -40,7 +40,7 @@ description: >-
 | `workspace account` | 查询允许展示的账号字段，不返回认证或联系方式。 |
 | `workspace list --folder-id ID` | 读取指定云端目录。根目录 ID 为 `0`。 |
 | `workspace read DOC_ID` | 读取最新云端节点定义。 |
-| `workspace search '关键词' --folder-id ID` | 使用云端目录查询的关键词合同；不声称它是全库正文检索。 |
+| `workspace search '关键词' --folder-id ID` | 查询云端文档和文件夹，传入目录作为上下文；根目录搜索也可能命中子目录，不把它当作目录边界或全库正文检索。 |
 | `workspace create-document --title '标题' --markdown-file note.md --folder-id ID` | 预览 Markdown 导入，执行时先根目录导入，再按 ID 移入目标目录。 |
 | `workspace create-folder --name '目录' --folder-id ID` | 预览建子目录；同名默认失败，明确 `--reuse` 才复用唯一同名目录。 |
 | `workspace move-document DOC_ID --from-folder-id OLD --to-folder-id NEW` | 按文档身份移动，并验证新旧位置。 |
@@ -94,13 +94,13 @@ description: >-
 {
   "steps": [
     {"step": "area", "op": "folder-create", "name": "主题导航", "folder_id": "0"},
-    {"step": "index", "op": "document-create", "title": "入口", "folder_id": "$area", "markdown": "# 入口\n- [已有笔记](https://mubu.com/docDOCUMENT_ID)"},
+    {"step": "index", "op": "document-create", "title": "入口", "folder_id": "$area", "markdown": "# 入口\n- [已有笔记](https://example.com/replace-with-real-mubu-document-link)"},
     {"step": "relocate", "op": "document-move", "id": "DOCUMENT_ID", "from_folder_id": "SOURCE_ID", "to_folder_id": "$area"}
   ]
 }
 ```
 
-- `$area` 引用前面创建步骤返回的对象 ID；只能引用前面的正确类型对象，不能用于正文模板替换。
+- `$area` 引用前面创建步骤返回的对象 ID；只能引用前面的正确类型对象，不能用于正文模板替换。示例中的链接必须替换成实际取得的文档链接，不用 ID 猜 URL，也不为取链接创建公开分享。
 - `folder-move` 与 `document-move` 使用相同的 `id`、`from_folder_id`、`to_folder_id` 字段。
 - 预检冻结来源信息、目标目录及祖先路径；执行前发现外部改名或移动就停止，不拿旧快照覆盖用户的新内容。批次中已批准的目录移动会更新后续步骤的预期路径。
 - 冻结计划后向用户展示中文方案和具体清单；确认后执行同一计划文件，不悄悄替换正文或目标。

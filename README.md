@@ -1,162 +1,37 @@
 # mubu-cli
 
-让 AI Agent 直接读写你正在用的幕布笔记。
+让终端和 Agent 读取、整理和编辑幕布笔记。`mubu-cli` 使用本机桌面端数据和有效登录态独立运行，不依赖[幕布官方 MCP](https://mubu.com/help/124)。
 
-不是导出工具，不是迁移脚本——是一座桥，把你桌面端打开的幕布文档变成 Agent 可以操作的活数据。
+## 能力与边界
 
-## 它能干什么
+| 任务 | 入口 | 数据来源或行为 |
+|---|---|---|
+| 浏览目录、查找文档和文件夹、读取正文、查询账号 | `workspace list/search/read/account` | 查询云端；搜索不是全库正文检索 |
+| 查本地快照、正文关键词或已有链接 | `discover`、`inspect search/links` | 本地备份或元数据；不代表完整云端 |
+| 新建 Markdown 文档、建文件夹、移动文档或文件夹 | `workspace create-document/create-folder/move-document/move-folder` | 默认预览；执行后按 ID 回读验证 |
+| 整理多个文档和目录 | `workspace plan/apply/status` | 冻结方案、整批确认，执行记录每步状态；有冲突停止，不承诺原子执行或一键回滚 |
+| 追加、修改或删除已有文档里的节点 | `inspect doc-nodes`、`mutate create-child/update-text/delete-node` | 默认预览；删除影响整棵子树；写入需要该文档的桌面协作上下文 |
+| 在已有每日笔记追加记录 | `workflow capture` | 显式指定每日目录和父节点；无需改全局设置 |
 
-你在幕布桌面端写笔记，`mubu-cli` 让 Codex / Claude Code 这样的 AI Agent 同时做这些事：
+操作步骤、完整命令和成功检查见[基础操作手册](agent-harness/cli_anything/mubu/skills/references/basic-operations.md)。Agent 从[主 Skill](agent-harness/cli_anything/mubu/skills/SKILL.md)进入；不要从 README 猜写入参数。基础批次不提供整篇文档或文件夹删除，也不是 Markdown 实时双向同步工具。
 
-```
-浏览文档          搜索内容          定位节点
-    │                │                │
-    └──── 全部基于本地数据，不碰线上 API ────┘
-                     │
-                     v
-            选中目标节点后
-                     │
-         ┌───────────┼───────────┐
-         v           v           v
-      追加子节点    修改文本    删除节点
-         │           │           │
-         └── 走线上 API，但默认 dry-run ──┘
-                     │
-                     v
-              确认无误后 --execute
-```
-
-读操作走本地备份，快且安全。写操作走线上 API，但**默认只预览不执行**——你得显式加 `--execute` 才会真正改动。
-
-## 为什么不直接用 API
-
-幕布没有公开的开发者 API。
-
-`mubu-cli` 的做法是：读操作走桌面端本地存储（备份文件、RxDB 元数据、同步日志），写操作复用桌面端的认证会话调用内部接口。不需要额外登录，不需要 token——只要幕布桌面端开着就行。
-
-## 安全模型
-
-这是整个项目最重要的设计决策：
-
-| 规则 | 原因 |
-|------|------|
-| 写操作默认 dry-run | 看到完整 payload 再决定要不要执行 |
-| 执行后自动回读验证 | 不靠返回值，靠实际重新拉取确认 |
-| 删除走整棵子树 | 删父节点会连带所有子节点，CLI 会明确提示 |
-| 不做批量写入 | 一次改一个节点，保持操作原子性 |
-
-## 快速上手
+## 安装与检查
 
 ```bash
-# 克隆
-git clone https://github.com/cnfjlhj/cli-anything-mubu.git
-cd cli-anything-mubu
-
-# 安装
 python3 -m venv .venv
-.venv/bin/python -m pip install -e .
-
-# 确认幕布桌面端正在运行，然后：
-.venv/bin/mubu-cli
+.venv/bin/python -m pip install -e agent-harness/
+.venv/bin/mubu-cli --help
+.venv/bin/mubu-cli workspace --help
+.venv/bin/mubu-cli doctor --json
 ```
 
-无参数启动进入 REPL，可以交互式浏览和操作。
+已在 Python 3.13、WSL 和 Windows 幕布桌面端数据的组合中验证。云端命令需要有效的桌面登录态，不能用“桌面进程正在运行”代替认证检查。`doctor` 会单独检查每日目录配置；是否能读云端可用 `workspace account --json` 核实。
 
-## 命令一览
+`mubu-cli` 是主入口；`cli-anything-mubu` 和 `python -m cli_anything.mubu` 是兼容入口。不带参数会进入 REPL；脚本和 Agent 应使用 `--help` 或具体子命令。
 
-四个域，职责清晰：
+## 项目布局
 
-```
-mubu-cli
-├── discover    浏览：文档列表、文件夹、每日笔记
-├── inspect     查看：全文搜索、节点树、同步记录
-├── mutate      改动：追加子节点、修改文本、删除节点
-└── session     状态：记住当前文档/节点，跨次复用
-```
-
-常用路径：
-
-```bash
-# 找到今天的每日笔记
-mubu-cli discover daily-current --json
-
-# 看里面的节点结构
-mubu-cli inspect daily-nodes --query '待办' --json
-
-# 在某个节点下追加一行（先预览）
-mubu-cli mutate create-child --parent-node-id abc123 --text '新任务' --json
-
-# 确认没问题，执行
-mubu-cli mutate create-child --parent-node-id abc123 --text '新任务' --execute --json
-```
-
-## REPL
-
-无参数启动进入 REPL，支持：
-
-- `use-doc` / `use-node` 选中当前操作目标
-- 选中状态跨会话持久化
-- `@doc` / `@node` 占位符自动展开
-- 命令历史记录
-
-```
-$ mubu-cli
-mubu> use-doc 'Workspace/Daily tasks/26.03.24'
-mubu> use-node abc123
-mubu> status
-```
-
-## 架构
-
-```
-              幕布桌面端
-             /         \
-     本地存储            线上 API
-    (备份/RxDB/日志)    (需桌面端认证会话)
-         |                   |
-     读/浏览/搜索       查看节点 + 写操作
-         \                   /
-          \                 /
-           mubu-cli 统一入口
-                |
-          Codex / Claude Code / 你
-```
-
-两个平面：
-
-- **读平面**：走本地文件，覆盖面广，不触网
-- **写平面**：走线上 API，范围窄，dry-run 优先
-
-## 适用场景
-
-- 让 Agent 帮你整理每日笔记
-- 在编程会话中直接更新幕布里的任务清单
-- 用脚本批量读取幕布文档内容做分析
-- 把幕布当作 Agent 工作流的数据源
-
-## 不适合什么
-
-- 批量迁移或导出（这不是导出工具）
-- 没装幕布桌面端的机器（依赖本地存储）
-- 需要多人协作 API 的场景（这是单用户桥接）
-
-## CLI-Anything 兼容
-
-本项目遵循 [CLI-Anything](https://github.com/HKUDS/CLI-Anything) 的 harness 规范：
-
-- 标准的 Click 分组命令结构
-- `cli-anything-mubu` 兼容入口
-- 内置 SKILL.md 供 Agent 自动发现
-
-上游 PR：[CLI-Anything#99](https://github.com/HKUDS/CLI-Anything/pull/99)
-
-## 环境要求
-
-- Python 3.8+
-- 幕布桌面端正在运行（Windows / WSL 均可）
-- 桌面端数据默认在 `AppData/Roaming/Mubu/` 下，自动发现
-
-可通过环境变量覆盖路径，详见源码中的 `MUBU_BACKUP_ROOT` 等配置项。
+canonical 源码和配套 Skill 位于 `agent-harness/`；仓库根目录保留兼容入口。构建和测试说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。本项目沿用 [CLI-Anything](https://github.com/HKUDS/CLI-Anything) 的 harness 布局（[上游 PR #99](https://github.com/HKUDS/CLI-Anything/pull/99)）。
 
 ## License
 

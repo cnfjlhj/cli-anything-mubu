@@ -1,24 +1,19 @@
 # Mubu Live Bridge Test Plan And Results
 
-This file follows the CLI-Anything habit of keeping the test plan and the executed results in one place.
+This file preserves the original CLI-Anything test plan and historical results. The counts and live checks below are not current release evidence.
 
-## Test Inventory Plan
+## Current offline verification
 
-- `test_mubu_probe.py`: 26 unit / light integration tests planned
-- `test_core.py`: 35 pure-logic contract tests planned
-- `test_cli_entrypoint.py`: 13 subprocess / entrypoint tests planned
-- `test_full_e2e.py`: 11 local-data end-to-end tests planned
-- `test_agent_harness.py`: 11 packaging / harness-layout tests planned
+From the repository root, after installing `agent-harness/` into the project environment:
 
-Current status:
+```bash
+cd agent-harness
+PYTHONPATH="$PWD:$PWD/cli_anything/mubu/tests" ../.venv/bin/python -m unittest \
+  test_agent_harness test_agent_lab test_cli_entrypoint test_core \
+  test_markdown_fidelity test_mubu_probe test_workspace_baseline test_workspace_operations -q
+```
 
-- `test_mubu_probe.py` exists and passes
-- `test_core.py` exists and passes
-- `test_cli_entrypoint.py` exists and passes
-- `test_full_e2e.py` exists and passes when local Mubu data is available
-- `test_agent_harness.py` exists and passes
-- canonical harness test modules now also exist under `agent-harness/cli_anything/mubu/tests/`
-- no separate `test_live_api.py` exists yet; local-data live coverage currently lives in `test_full_e2e.py` with skip guards and dry-run-first mutation checks
+This includes workspace operations, plan safety, Markdown fidelity, Skill generation, packaging layout, and the synthetic Agent lab. It does not run `test_full_e2e.py`, which needs real desktop data. For an installation check, build a wheel from clean source, install into a fresh virtual environment, run both console scripts with `workspace --help`, and check for `skills/SKILL.md` and `skills/references/basic-operations.md` in the installed package. Record fresh results separately for offline, cloud read, and approved cloud writes.
 
 ## Unit Test Plan
 
