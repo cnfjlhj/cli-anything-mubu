@@ -2,12 +2,14 @@
 name: >-
   mubu-cli
 description: >-
-  操作用户的幕布：读取、搜索、Markdown 新建文档、创建或移动文件夹与文档、节点编辑，以及目录整理和跨文档关联导航。使用独立 mubu-cli；用户描述意图，Agent 制定方案、按批次确认后执行并回读验证。
+  Use when 操作或整理幕布（Mubu）：查找、读取笔记，新建 Markdown、建目录、移动归档，追加/修改/删除节点，每日记录，以及跨文档关联导航。通过独立 mubu-cli 完成基础操作。
 ---
 
 # mubu-cli
 
 幕布是用户的输入和阅读界面。Agent 承担费时的结构整理，不要求用户先整理内容或学习命令。CLI 运行时独立，云端操作复用本机桌面端认证，不调用官方 MCP。
+
+基础操作先读 [`references/basic-operations.md`](references/basic-operations.md)：包含完整命令、ID 获取、预览转执行、返回字段和失败恢复。下面的命令表是索引，不能替代这些执行步骤。不要依赖对话里未明说的环境变量、旧会话焦点或隐含授权。
 
 ## 工作原则
 
@@ -20,7 +22,7 @@ description: >-
 
 ## 环境与入口
 
-- 优先使用已安装的 `mubu-cli`。需要重装时，先定位仓库，在项目既有环境中安装，例如从仓库执行 `.venv/bin/python -m pip install -e .`。依赖包括 Click、Mistune 3、Beautiful Soup 4 和 Pillow，不默认改全局 Python。
+- 优先使用已安装的 `mubu-cli`；若 PATH 找不到，检查 `"$HOME/.local/bin/mubu-cli" --help`，不要立即重装或改全局 PATH。需要重装时，先定位仓库，在项目既有环境中安装，例如从仓库执行 `.venv/bin/python -m pip install -e .`。依赖包括 Click、Mistune 3、Beautiful Soup 4 和 Pillow，不默认改全局 Python。
 - 主入口 `mubu-cli`；兼容入口 `cli-anything-mubu`；模块入口 `python -m cli_anything.mubu`。
 - 无参数会进入 REPL，不要把它用作无人值守检查；用 `--help` 或具体子命令。
 - 云端能力需要桌面端留下的有效认证；并非所有操作都要求桌面端进程当前运行。认证失败先运行 `mubu-cli doctor --json` 自行定位。

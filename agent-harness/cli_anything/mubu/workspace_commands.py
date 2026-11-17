@@ -27,6 +27,8 @@ def json_result(function: Callable) -> Callable:
     def wrapped(*args: Any, json_output: bool = False, **kwargs: Any) -> Any:
         try:
             return function(*args, **kwargs)
+        except click.exceptions.Exit:
+            raise
         except (RuntimeError, ValueError, OSError, KeyError) as exc:
             emit({"ok": False, "error": str(exc)})
             raise click.exceptions.Exit(1) from exc

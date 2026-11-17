@@ -119,6 +119,14 @@ class SkillContractTests(unittest.TestCase):
             for name in cli.commands["workspace"].commands:
                 self.assertIn(f"workspace {name}", content)
 
+    def test_basic_operation_reference_is_discoverable_and_explicit(self):
+        harness = Path(__file__).resolve().parents[3]
+        root = harness / "cli_anything/mubu/skills"
+        self.assertIn("references/basic-operations.md", (root / "SKILL.md").read_text(encoding="utf-8"))
+        manual = (root / "references/basic-operations.md").read_text(encoding="utf-8")
+        for contract in ("$HOME/.local/bin/mubu-cli", "new_child.node_id", "matches_requested_text", "node_deleted", "needs_reconciliation", "--from-folder-id", "--parent-node-id", "workspace status", "--daily-folder"):
+            self.assertIn(contract, manual)
+
     def test_compatibility_skill_files_are_only_pointers(self):
         root = Path(__file__).resolve().parents[4]
         for path in (root / "SKILL.md", root / "cli_anything/mubu/skills/SKILL.md"):

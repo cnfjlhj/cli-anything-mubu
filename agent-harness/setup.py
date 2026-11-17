@@ -38,7 +38,7 @@ setup(
     include_package_data=True,
     package_data={
         "cli_anything.mubu": ["README.md"],
-        "cli_anything.mubu.skills": ["SKILL.md"],
+        "cli_anything.mubu.skills": ["SKILL.md", "references/*.md"],
         "cli_anything.mubu.tests": ["TEST.md"],
     },
     entry_points={

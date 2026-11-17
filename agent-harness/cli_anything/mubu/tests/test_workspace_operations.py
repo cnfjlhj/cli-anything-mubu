@@ -307,6 +307,21 @@ class WorkspaceCLITests(unittest.TestCase):
             self.assertEqual(result.exit_code, 0, result.output)
             constructor.assert_not_called()
 
+    def test_failed_batch_emits_one_json_result_with_nonzero_exit(self):
+        api = FakeAPI()
+        plan = prepare_plan(api, spec("document-move", id="d", from_folder_id="a", to_folder_id="b"))
+        api.folders["b"]["name"] = "Changed after preview"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "plan.json"
+            path.write_text(json.dumps(plan))
+            with mock.patch("cli_anything.mubu.workspace_commands.WorkspaceAPI", return_value=api), mock.patch.dict("os.environ", {"CLI_ANYTHING_MUBU_STATE_DIR": tmp}):
+                result = CliRunner().invoke(cli, ["workspace", "apply", str(path), "--execute", "--json"])
+        self.assertEqual(result.exit_code, 1, result.output)
+        payload = json.loads(result.output)
+        self.assertEqual(payload["status"], "needs_reconciliation")
+        self.assertIn("destination path changed", payload["error"])
+        self.assertEqual(api.writes, [])
+
     def test_errors_are_machine_readable_and_nonzero(self):
         with mock.patch("cli_anything.mubu.workspace_commands.WorkspaceAPI", side_effect=RuntimeError("No auth")):
             result = CliRunner().invoke(cli, ["workspace", "account", "--json"])
