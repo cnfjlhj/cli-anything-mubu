@@ -12,7 +12,7 @@ from unittest import mock
 
 from click.testing import CliRunner
 import mubu_probe as probe
-from cli_anything.mubu.markdown_import import markdown_definition, outline_signature
+from cli_anything.mubu.markdown_import import compile_markdown, markdown_definition, outline_signature
 from cli_anything.mubu.mubu_cli import cli
 
 
@@ -56,19 +56,27 @@ class MarkdownImportTests(unittest.TestCase):
         self.assertEqual(tree[0]["children"][1]["text"], "Next")
         self.assertEqual(tree[0]["children"][1]["children"][0]["text"], "A & B")
 
-    def test_unsupported_formats_fail_instead_of_silently_losing_content(self):
-        for text in ("![image](https://example.com/a.png)", "> quote", "<div>raw</div>", "| A | B |\n|---|---|\n| 1 | 2 |", ""):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                markdown_definition(text)
+    def test_common_formats_are_not_rejected(self):
+        for text in ("![image](https://example.com/a.png)", "> quote", "<div>raw</div>", "| A | B |\n|---|---|\n| 1 | 2 |"):
+            with self.subTest(text=text):
+                self.assertTrue(markdown_definition(text)["nodes"])
+
+    def test_empty_document_is_rejected(self):
+        with self.assertRaises(ValueError):
+            markdown_definition("")
 
     def test_code_preserves_line_breaks(self):
         nodes = markdown_definition("```python\na = 1\nb = 2\n```\n")["nodes"]
         self.assertEqual(outline_signature(nodes)[0]["text"], "a = 1\nb = 2")
 
-    def test_unsafe_or_relative_links_are_rejected(self):
+    def test_unsafe_or_unresolved_links_are_retained_without_becoming_active(self):
         for text in ("[bad](javascript:alert)", "[relative](./note.md)"):
-            with self.subTest(text=text), self.assertRaises(ValueError):
-                markdown_definition(text)
+            with self.subTest(text=text):
+                compiled = compile_markdown(text)
+                signature = outline_signature(compiled["definition"]["nodes"])[0]
+                self.assertEqual(signature["links"], [])
+                self.assertTrue(compiled["warnings"])
+                self.assertIn("bad" if "javascript" in text else "relative", signature["text"])
 
 
 class TodayStartSafetyTests(unittest.TestCase):

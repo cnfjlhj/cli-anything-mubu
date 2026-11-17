@@ -102,13 +102,21 @@ def account() -> None:
 @workspace.command("create-document")
 @click.option("--title", required=True)
 @click.option("--markdown-file", type=click.Path(exists=True, dir_okay=False, path_type=Path), required=True)
+@click.option("--base-url", help="Web base URL for resolving relative links and image URLs.")
+@click.option("--link-map", type=click.Path(exists=True, dir_okay=False, path_type=Path), help="JSON mapping from relative note links to known absolute URLs.")
 @click.option("--folder-id", default="0", show_default=True)
 @click.option("--execute", is_flag=True)
 @json_result
-def create_document(title: str, markdown_file: Path, folder_id: str, execute: bool) -> None:
+def create_document(title: str, markdown_file: Path, folder_id: str, base_url: str | None,
+                    link_map: Path | None, execute: bool) -> None:
     """Preview importing Markdown; --execute creates then verifies text/links/hierarchy."""
-    one_step({"op": "document-create", "title": title, "markdown": markdown_file.read_text(encoding="utf-8"),
-              "folder_id": folder_id}, execute)
+    step: dict[str, Any] = {"op": "document-create", "title": title, "markdown": markdown_file.read_text(encoding="utf-8"),
+            "folder_id": folder_id, "source_dir": str(markdown_file.resolve().parent)}
+    if base_url:
+        step["base_url"] = base_url
+    if link_map:
+        step["link_map"] = read_json(link_map)
+    one_step(step, execute)
 
 
 @workspace.command("create-folder")
@@ -155,7 +163,7 @@ def plan_batch(spec_file: Path, out: Path | None) -> None:
     """Freeze a batch spec with current source snapshots. Makes no cloud changes."""
     if out and out.exists():
         raise ValueError("output already exists; choose a new plan path")
-    plan = prepare_plan(WorkspaceAPI(), read_json(spec_file))
+    plan = prepare_plan(WorkspaceAPI(), read_json(spec_file), source_dir=spec_file.resolve().parent)
     if out:
         private_json(out, plan)
     emit(plan)

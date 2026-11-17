@@ -1,6 +1,7 @@
 """Independent desktop-session API, isolated from MCP and local snapshots."""
 from __future__ import annotations
 
+import base64
 import json
 from datetime import datetime, timezone
 from typing import Any
@@ -82,6 +83,12 @@ class WorkspaceAPI:
         if found[0]["encrypted"]:
             raise RuntimeError("Encrypted targets are not supported")
         return found[0]
+
+    def upload_image(self, data: bytes) -> str:
+        response = self.request("/v3/api/document/upload_img_base64", {"data": base64.b64encode(data).decode("ascii")})
+        if not isinstance(response, dict) or not isinstance(response.get("fileId"), str) or not response["fileId"]:
+            raise RuntimeError("image upload returned no fileId; reconcile before retrying")
+        return response["fileId"]
 
     def verify_document(self, doc_id: str, definition: dict[str, Any]) -> None:
         actual = self.read_document(doc_id)["definition"]

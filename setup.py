@@ -33,7 +33,7 @@ setup(
     version=PACKAGE_VERSION,
     description="Agent-oriented Mubu CLI with CLI-Anything-compatible harness layout",
     py_modules=["mubu_probe"],
-    install_requires=["click>=8.0", "mistune>=3.0,<4"],
+    install_requires=["click>=8.0", "mistune>=3.0,<4", "beautifulsoup4>=4.12,<5", "Pillow>=10,<13"],
     packages=find_namespace_packages(where="agent-harness", include=["cli_anything.*"]),
     package_dir={"": "agent-harness"},
     include_package_data=True,

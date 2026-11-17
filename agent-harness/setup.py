@@ -33,7 +33,7 @@ setup(
     version=PACKAGE_VERSION,
     description="Agent-oriented CLI bridge for the Mubu desktop app",
     py_modules=["mubu_probe"],
-    install_requires=["click>=8.0", "mistune>=3.0,<4"],
+    install_requires=["click>=8.0", "mistune>=3.0,<4", "beautifulsoup4>=4.12,<5", "Pillow>=10,<13"],
     packages=find_namespace_packages(include=["cli_anything.*"]),
     include_package_data=True,
     package_data={

@@ -13,13 +13,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from cli_anything.mubu.markdown_import import markdown_definition
+from cli_anything.mubu.markdown_assets import materialize_images
+from cli_anything.mubu.markdown_import import compile_markdown
 from cli_anything.mubu.workspace_api import WorkspaceAPI, observed_at
 
 FORMAT = "mubu-workspace-plan/v1"
 FIELDS = {
     "folder-create": {"name", "folder_id", "reuse"},
-    "document-create": {"title", "markdown", "folder_id"},
+    "document-create": {"title", "markdown", "folder_id", "source_dir", "base_url", "link_map"},
     "document-move": {"id", "from_folder_id", "to_folder_id"},
     "folder-move": {"id", "from_folder_id", "to_folder_id"},
 }
@@ -66,6 +67,13 @@ def check_step(step: dict[str, Any], seen: dict[str, str]) -> None:
             raise ValueError(f"{op} requires non-empty string {field}")
     if "reuse" in step and not isinstance(step["reuse"], bool):
         raise ValueError("reuse must be true or false")
+    if op == "document-create":
+        for field in ("source_dir", "base_url"):
+            if field in step and (not isinstance(step[field], str) or not step[field].strip()):
+                raise ValueError(f"{field} must be a non-empty string")
+        if "link_map" in step and (not isinstance(step["link_map"], dict) or
+                                  not all(isinstance(key, str) and isinstance(value, str) for key, value in step["link_map"].items())):
+            raise ValueError("link_map must map reference strings to absolute URL strings")
     for field in ("folder_id", "from_folder_id", "to_folder_id", "id"):
         if field not in step:
             continue
@@ -133,7 +141,7 @@ def checked_destination(api: WorkspaceAPI, step: dict[str, Any], folder_id: str,
     return listing, actual
 
 
-def prepare_plan(api: WorkspaceAPI, spec: dict[str, Any]) -> dict[str, Any]:
+def prepare_plan(api: WorkspaceAPI, spec: dict[str, Any], *, source_dir: Path | None = None) -> dict[str, Any]:
     if set(spec) != {"steps"} or not isinstance(spec["steps"], list) or not spec["steps"]:
         raise ValueError("spec must contain only a non-empty 'steps' list")
     seen: dict[str, str] = {}
@@ -161,7 +169,11 @@ def prepare_plan(api: WorkspaceAPI, spec: dict[str, Any]) -> dict[str, Any]:
             else:
                 step["existing"] = None
             if op == "document-create":
-                step["definition"] = markdown_definition(step["markdown"])
+                directory = Path(step["source_dir"]).expanduser() if step.get("source_dir") else source_dir
+                if directory is not None and not directory.is_absolute() and source_dir is not None:
+                    directory = source_dir / directory
+                step.update(compile_markdown(step["markdown"], source_dir=directory,
+                                             base_url=step.get("base_url"), link_map=step.get("link_map")))
                 step["import_folder_id"] = "0"  # desktop import contract; then move by ID if needed
         else:
             item_id = step["id"]
@@ -214,16 +226,26 @@ def perform_step(api: WorkspaceAPI, step: dict[str, Any], results: dict[str, dic
                     "folder_path": parent_path + [folder_identity(matches[0])], "verified_at": observed_at()}
         if matches:
             raise RuntimeError("same-name target appeared after preview; no write performed")
+        uploaded: list[dict[str, Any]] = []
+        definition = step.get("definition", {})
         if kind == "folder":
             data = api.request("/v3/api/list/create_folder", {"name": name, "folderId": folder_id})
         else:
+            definition, uploaded = materialize_images(step["definition"], step.get("assets", []), api.upload_image,
+                                                       lambda images: checkpoint({"uploaded_images": images}))
+            if uploaded:
+                current, _ = checked_destination(api, step, folder_id, results)
+                if any(item["name"] == name for item in current["documents"]):
+                    raise RuntimeError("same-name target appeared during image upload; stopped before document creation")
             data = api.request("/v3/api/list/import_doc", {"name": name, "folderId": "0",
-                               "define": json.dumps(step["definition"], ensure_ascii=False), "itemCount": 0})
+                               "define": json.dumps(definition, ensure_ascii=False), "itemCount": 0})
         result = {"id": created_id(data), "folder_id": folder_id if kind == "folder" else "0",
                   "target_folder_id": folder_id, "reused": False}
+        if kind == "document":
+            result.update(uploaded_images=uploaded, warnings=step.get("warnings", []))
         checkpoint(result)  # durable ID before any follow-up move or read-back
         if kind == "document":
-            api.verify_document(result["id"], step["definition"])
+            api.verify_document(result["id"], definition)
             if folder_id != "0":
                 checked_destination(api, step, folder_id, results)
                 api.request("/v3/api/list/custom/drag", {"dst": None, "src": [{"id": result["id"], "type": "doc"}], "folderId": folder_id})
