@@ -39,12 +39,15 @@ description: >-
 |---|---|
 | `workspace account` | 查询允许展示的账号字段，不返回认证或联系方式。 |
 | `workspace list --folder-id ID` | 读取指定云端目录。根目录 ID 为 `0`。 |
-| `workspace read DOC_ID` | 读取最新云端节点定义。 |
-| `workspace search '关键词' --folder-id ID` | 查询云端文档和文件夹，传入目录作为上下文；根目录搜索也可能命中子目录，不把它当作目录边界或全库正文检索。 |
+| `workspace read DOC_ID` | 读取云端正文、标题、直接父目录、祖先路径和角色。 |
+| `workspace search '关键词' --doc-id DOC_ID` | 在指定云端文档中查找，返回匹配数和节点 ID。普通搜索可用 `--sort time` 或 `--sort name`；`--folder-id` 只是服务端提示，不是严格过滤。 |
 | `workspace create-document --title '标题' --markdown-file note.md --folder-id ID` | 预览 Markdown 导入，执行时先根目录导入，再按 ID 移入目标目录。 |
 | `workspace create-folder --name '目录' --folder-id ID` | 预览建子目录；同名默认失败，明确 `--reuse` 才复用唯一同名目录。 |
 | `workspace move-document DOC_ID --from-folder-id OLD --to-folder-id NEW` | 按文档身份移动，并验证新旧位置。 |
 | `workspace move-folder FOLDER_ID --from-folder-id OLD --to-folder-id NEW` | 移动文件夹；拒绝移入自身或后代。 |
+| `workspace rename-document DOC_ID --from-folder-id PARENT --name '新标题'` | 预览改标题；ID、父目录不变。 |
+| `workspace rename-folder FOLDER_ID --from-folder-id PARENT --name '新名称'` | 预览原位改名；拒绝已有同名对象，回读核对结果。 |
+| `workspace format-node DOC_ID --node-id NODE_ID --style bold` | 预览整字段加粗等样式；执行需预览版本号和桌面协作上下文。 |
 | `workspace plan spec.json --out approved-plan.json` | 只读预检并冻结具体操作和来源快照。 |
 | `workspace apply approved-plan.json` | 只展示冻结计划，不读取认证、不写云端。 |
 | `workspace apply approved-plan.json --execute` | 执行已确认批次，持久记录每步进度。 |
@@ -102,6 +105,7 @@ description: >-
 
 - `$area` 引用前面创建步骤返回的对象 ID；只能引用前面的正确类型对象，不能用于正文模板替换。示例中的链接必须替换成实际取得的文档链接，不用 ID 猜 URL，也不为取链接创建公开分享。
 - `folder-move` 与 `document-move` 使用相同的 `id`、`from_folder_id`、`to_folder_id` 字段。
+- `folder-rename` 与 `document-rename` 使用 `id`、`from_folder_id`、`name`。一个对象在同一计划里最多移动或改名一次。
 - 预检冻结来源信息、目标目录及祖先路径；执行前发现外部改名或移动就停止，不拿旧快照覆盖用户的新内容。批次中已批准的目录移动会更新后续步骤的预期路径。
 - 冻结计划后向用户展示中文方案和具体清单；确认后执行同一计划文件，不悄悄替换正文或目标。
 - 计划、receipt 可能包含私密正文，必须留在本地任务目录；生成的计划与进度文件权限为 `0600`，不要提交 Git 或公开发布。

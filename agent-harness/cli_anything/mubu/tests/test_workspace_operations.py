@@ -62,6 +62,14 @@ class FakeAPI(WorkspaceAPI):
                 items = self.documents if source["type"] == "doc" else self.folders
                 items[source["id"]]["folderId"] = data["folderId"]
             return None
+        if endpoint == "/v3/api/list/rename_doc":
+            self.documents[data["documentId"]]["name"] = data["name"]
+            return None
+        if endpoint == "/v3/api/list/rename_folder":
+            if data["id"] != data["folderId"]:
+                raise AssertionError("folder payload must use its own ID")
+            self.folders[data["id"]]["name"] = data["name"]
+            return None
         raise AssertionError(endpoint)
 
 
@@ -78,6 +86,73 @@ class WorkspacePlanTests(unittest.TestCase):
 
     def run_plan(self, source):
         return apply_plan(self.api, prepare_plan(self.api, source), self.journal)
+
+    def test_document_rename_keeps_identity_parent_and_definition(self):
+        self.api.definitions["d"]["nodes"] = [{"id": "n", "text": "Keep me"}]
+        source = spec("document-rename", id="d", from_folder_id="a", name="Renamed")
+        result = self.run_plan(source)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["steps"]["one"]["result"]["id"], "d")
+        self.assertEqual(self.api.documents["d"]["folderId"], "a")
+        self.assertEqual(self.api.definitions["d"]["nodes"], [{"id": "n", "text": "Keep me"}])
+        self.assertEqual(self.api.writes, [("/v3/api/list/rename_doc", {"documentId": "d", "name": "Renamed"})])
+
+    def test_can_use_renamed_parent_in_later_step(self):
+        result = self.run_plan({"steps": [
+            {"step": "name", "op": "folder-rename", "id": "a", "from_folder_id": "0", "name": "New name"},
+            {"step": "add", "op": "folder-create", "folder_id": "a", "name": "New child"},
+        ]})
+        self.assertEqual(result["status"], "completed", result)
+        self.assertEqual(self.api.writes[0], ("/v3/api/list/rename_folder", {"id": "a", "folderId": "a", "name": "New name"}))
+        self.assertEqual(self.api.folders[result["steps"]["add"]["result"]["id"]]["folderId"], "a")
+
+    def test_rename_stops_if_a_sibling_name_appears(self):
+        plan = prepare_plan(self.api, spec("folder-rename", id="a", from_folder_id="0", name="New name"))
+        self.api.folders["b"]["name"] = "New name"
+        result = apply_plan(self.api, plan, self.journal)
+        self.assertEqual(result["status"], "needs_reconciliation")
+        self.assertEqual(self.api.writes, [])
+
+    def test_rename_stops_if_parent_path_changes(self):
+        plan = prepare_plan(self.api, spec("document-rename", id="d", from_folder_id="a", name="New name"))
+        self.api.folders["a"]["name"] = "Changed after approval"
+        result = apply_plan(self.api, plan, self.journal)
+        self.assertEqual(result["status"], "needs_reconciliation")
+        self.assertEqual(self.api.writes, [])
+
+    def test_moving_a_child_can_advance_its_folder_clock_without_invalidating_plan(self):
+        source = {"steps": [
+            {"step": "doc", "op": "document-move", "id": "d", "from_folder_id": "a", "to_folder_id": "b"},
+            {"step": "dir", "op": "folder-move", "id": "a", "from_folder_id": "0", "to_folder_id": "b"},
+        ]}
+        for interference in (None, "new-document", "rename"):
+            with self.subTest(interference=interference):
+                api = FakeAPI()
+                plan = prepare_plan(api, source)
+                request = api.request
+
+                def bump_parent_clock(endpoint, data):
+                    result = request(endpoint, data)
+                    if endpoint.endswith("/drag") and data["src"][0]["id"] == "d":
+                        api.folders["a"].update(updateTime=20, metaVersion=20)
+                        if interference == "new-document":
+                            api.documents["outside"] = api.item("outside", "Not approved", "a")
+                        elif interference == "rename":
+                            api.folders["a"]["name"] = "Not approved"
+                    return result
+
+                journal = self.journal.with_name(f"{interference}.json")
+                with mock.patch.object(api, "request", side_effect=bump_parent_clock):
+                    result = apply_plan(api, plan, journal)
+                self.assertEqual(api.documents["d"]["folderId"], "b")
+                if interference is None:
+                    self.assertEqual(result["status"], "completed", result)
+                    self.assertEqual(api.folders["a"]["folderId"], "b")
+                    self.assertEqual(len(api.writes), 2)
+                else:
+                    self.assertEqual(result["status"], "needs_reconciliation", result)
+                    self.assertEqual(api.folders["a"]["folderId"], "0")
+                    self.assertEqual(len(api.writes), 1)
 
     def test_every_preparation_is_read_only(self):
         sources = [spec("folder-create", name="New", folder_id="a"),
@@ -274,11 +349,56 @@ class WorkspaceReadTests(unittest.TestCase):
         result = FakeAPI().account()["user"]
         self.assertEqual(set(result), {"id", "name"})
 
+    def test_read_returns_document_path_and_role_without_sharing_or_author_details(self):
+        api = WorkspaceAPI({"user_id": "test-user", "token": "test-only"})
+        response = {"name": "Note", "role": 0, "baseVersion": 2, "definition": '{"nodes": []}',
+                    "directory": [{"id": "a", "name": "Parent", "userId": "private"}, {"id": "b", "name": "Child"}],
+                    "author": {"name": "Private"}, "sharePassword": "not-for-output"}
+        with mock.patch.object(api, "request", return_value=response):
+            result = api.read_document("d")
+        self.assertEqual(result["document"], {"id": "d", "name": "Note", "folder_id": "b"})
+        self.assertEqual(result["ancestors"], [{"id": "a", "name": "Parent"}, {"id": "b", "name": "Child"}])
+        self.assertEqual(result["definition"], {"nodes": []})
+        self.assertEqual(result["role"], 0)
+        self.assertNotIn("author", result)
+        self.assertNotIn("sharePassword", result)
+
+    def test_read_distinguishes_root_from_missing_path(self):
+        api = WorkspaceAPI({"user_id": "test-user", "token": "test-only"})
+        for extra, folder_id in (({"directory": []}, "0"), ({}, None)):
+            with self.subTest(extra=extra), mock.patch.object(api, "request", return_value={"definition": {"nodes": []}, **extra}):
+                self.assertEqual(api.read_document("d")["document"]["folder_id"], folder_id)
+
     def test_search_uses_evidenced_get_keywords_contract(self):
         api = WorkspaceAPI({"user_id": "test-user", "token": "test-only"})
         with mock.patch.object(api, "request", return_value={"documents": [], "folders": []}) as request:
             api.search("topic", "a")
             request.assert_called_once_with("/v3/api/list/get", {"keywords": "topic", "folderId": "a"})
+
+    def test_context_search_uses_cloud_doc_id_without_leaking_snippets(self):
+        api = WorkspaceAPI({"user_id": "test-user", "token": "test-only"})
+        data = {"documents": [
+            {"id": "d", "name": "Note", "paths": [{"id": "a", "name": "Folder"}],
+             "total": 1, "nodes": [{"id": "n", "text": "Private snippet"}]},
+            {"id": "other", "name": "Other"},
+        ]}
+        with mock.patch.object(api, "request", return_value=data) as request:
+            result = api.search("test", doc_id="d")
+        request.assert_called_once_with("/v3/api/list/search", {"keywords": "test", "docId": "d"})
+        self.assertEqual([item["id"] for item in result["documents"]], ["d"])
+        self.assertEqual(result["documents"][0]["folder_id"], "a")
+        self.assertEqual(result["documents"][0]["matched_node_ids"], ["n"])
+        self.assertNotIn("Private snippet", json.dumps(result))
+
+    def test_metadata_search_orders_by_name_or_updated_time(self):
+        api = WorkspaceAPI({"user_id": "test-user", "token": "test-only"})
+        data = {"documents": [
+            {"id": "1", "folderId": "a", "name": "Zebra", "updateTime": 5},
+            {"id": "2", "folderId": "a", "name": "Ant", "updateTime": 2},
+        ]}
+        with mock.patch.object(api, "request", return_value=data):
+            self.assertEqual([item["id"] for item in api.search("test", sort="name")["documents"]], ["2", "1"])
+            self.assertEqual([item["id"] for item in api.search("test")["documents"]], ["1", "2"])
 
 
 class WorkspaceCLITests(unittest.TestCase):

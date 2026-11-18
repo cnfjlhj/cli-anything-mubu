@@ -23,6 +23,8 @@ FIELDS = {
     "document-create": {"title", "markdown", "folder_id", "source_dir", "base_url", "link_map"},
     "document-move": {"id", "from_folder_id", "to_folder_id"},
     "folder-move": {"id", "from_folder_id", "to_folder_id"},
+    "document-rename": {"id", "from_folder_id", "name"},
+    "folder-rename": {"id", "from_folder_id", "name"},
 }
 
 
@@ -61,7 +63,9 @@ def check_step(step: dict[str, Any], seen: dict[str, str]) -> None:
         raise ValueError("each step needs a unique non-empty 'step' name")
     required = {"folder-create": ("name",), "document-create": ("title", "markdown"),
                 "document-move": ("id", "from_folder_id", "to_folder_id"),
-                "folder-move": ("id", "from_folder_id", "to_folder_id")}[op]
+                "folder-move": ("id", "from_folder_id", "to_folder_id"),
+                "document-rename": ("id", "from_folder_id", "name"),
+                "folder-rename": ("id", "from_folder_id", "name")}[op]
     for field in required:
         if not isinstance(step.get(field), str) or not step[field].strip():
             raise ValueError(f"{op} requires non-empty string {field}")
@@ -82,11 +86,11 @@ def check_step(step: dict[str, Any], seen: dict[str, str]) -> None:
             raise ValueError(f"{field} must be a non-empty string")
         if value.startswith("$"):
             previous = seen.get(value[1:])
-            expected = "document-create" if field == "id" and op == "document-move" else "folder-create"
+            expected = "document-create" if field == "id" and op.startswith("document-") else "folder-create"
             if previous != expected:
                 raise ValueError(f"{field} references a missing, later, or wrong-kind create step: {value}")
-    if op == "folder-move" and step["id"] == "0":
-        raise ValueError("cannot move the root folder")
+    if op.startswith("folder-") and step.get("id") == "0":
+        raise ValueError("cannot move or rename the root folder")
 
 
 def ensure_destination(api: WorkspaceAPI, folder_id: str, moving_folder: str | None = None) -> dict[str, Any]:
@@ -116,7 +120,7 @@ def checked_destination(api: WorkspaceAPI, step: dict[str, Any], folder_id: str,
         raise ValueError("plan lacks a destination snapshot; prepare a new plan before executing")
     expected = step["destination_path"]
     if expected is None:
-        reference = step["folder_id"] if step["op"].endswith("create") else step["to_folder_id"]
+        reference = step.get("folder_id") or step.get("to_folder_id") or step["from_folder_id"]
         expected = results[reference[1:]]["folder_path"]
     identities = {item["id"]: item for item in expected}
     # Earlier approved folder moves/creates update the expected tree, not its
@@ -141,12 +145,53 @@ def checked_destination(api: WorkspaceAPI, step: dict[str, Any], folder_id: str,
     return listing, actual
 
 
+def kind_for_op(op: str) -> str:
+    return "document" if op.startswith("document-") else "folder"
+
+
+def check_rename_collision(listing: dict[str, Any], kind: str, item_id: str, name: str) -> None:
+    key = "documents" if kind == "document" else "folders"
+    if any(x["id"] != item_id and x["name"] == name for x in listing[key]):
+        raise ValueError("same-name sibling already exists; no rename performed")
+
+
+def folder_contents(api: WorkspaceAPI, folder_id: str) -> list[dict[str, Any]]:
+    listing = api.list_folder(folder_id)
+    return [{"kind": kind, **item_state(item)}
+            for key, kind in (("documents", "document"), ("folders", "folder"))
+            for item in sorted(listing[key], key=lambda item: item["id"])]
+
+
+def matches_source(api: WorkspaceAPI, step: dict[str, Any], item: dict[str, Any],
+                   results: dict[str, dict[str, Any]]) -> bool:
+    expected = step["expected"]
+    if expected is None:
+        return True
+    if "expected_contents" not in step:
+        return item_state(item) == expected
+    folder_id = item["id"]
+    departed = {result["id"] for result in results.values()
+                if result.get("from_folder_id") == folder_id and result["folder_id"] != folder_id
+                and result.get("item", {}).get("kind") == "document"}
+    # Moving a child document advances the containing folder's metadata clock.
+    # Accept only that clock change, and require the approved remaining contents.
+    if departed:
+        if folder_identity(item) != folder_identity(expected):
+            return False
+    elif item_state(item) != expected:
+        return False
+    remaining = [entry for entry in step["expected_contents"]
+                 if entry["kind"] != "document" or entry["id"] not in departed]
+    return folder_contents(api, folder_id) == remaining
+
+
 def prepare_plan(api: WorkspaceAPI, spec: dict[str, Any], *, source_dir: Path | None = None) -> dict[str, Any]:
     if set(spec) != {"steps"} or not isinstance(spec["steps"], list) or not spec["steps"]:
         raise ValueError("spec must contain only a non-empty 'steps' list")
     seen: dict[str, str] = {}
     compiled: list[dict[str, Any]] = []
-    moved: set[str] = set()
+    edited: set[str] = set()
+    document_moves_from: set[str] = set()
     for source in spec["steps"]:
         if not isinstance(source, dict):
             raise ValueError("each step must be an object")
@@ -177,18 +222,24 @@ def prepare_plan(api: WorkspaceAPI, spec: dict[str, Any], *, source_dir: Path | 
                 step["import_folder_id"] = "0"  # desktop import contract; then move by ID if needed
         else:
             item_id = step["id"]
-            if item_id in moved:
-                raise ValueError("move an object at most once per plan")
-            moved.add(item_id)
+            if item_id in edited:
+                raise ValueError("move or rename an object at most once per plan")
+            edited.add(item_id)
             if not step["from_folder_id"].startswith("$") and not item_id.startswith("$"):
-                kind = "document" if op == "document-move" else "folder"
+                kind = kind_for_op(op)
                 step["expected"] = item_state(api.find_item(step["from_folder_id"], kind, item_id))
             else:
                 step["expected"] = None
-            target = step["to_folder_id"]
+            target = step.get("to_folder_id", step["from_folder_id"])
             if not target.startswith("$"):
                 listing = ensure_destination(api, target, item_id if op == "folder-move" else None)
                 step["destination_path"] = folder_path(listing)
+                if op.endswith("rename"):
+                    check_rename_collision(listing, kind_for_op(op), item_id, step["name"])
+            if op == "folder-move" and item_id in document_moves_from and step["expected"] is not None:
+                step["expected_contents"] = folder_contents(api, item_id)
+            if op == "document-move" and target != step["from_folder_id"]:
+                document_moves_from.add(step["from_folder_id"])
         seen[step["step"]] = op
         compiled.append(step)
     return {"format": FORMAT, "plan_id": uuid.uuid4().hex, "account_id": api.user["user_id"],
@@ -257,15 +308,26 @@ def perform_step(api: WorkspaceAPI, step: dict[str, Any], results: dict[str, dic
         path_result = {"folder_path": parent_path + [folder_identity(item)]} if kind == "folder" else {}
         return {**result, **path_result, "item": item, "verified_at": observed_at()}
 
-    kind = "document" if op == "document-move" else "folder"
+    kind = kind_for_op(op)
     item_id = resolve(step["id"], results)
     source = resolve(step["from_folder_id"], results)
-    target = resolve(step["to_folder_id"], results)
+    target = resolve(step.get("to_folder_id", step["from_folder_id"]), results)
     item = api.find_item(source, kind, item_id)
-    expected = step["expected"]
-    if expected is not None and item_state(item) != expected:
-        raise RuntimeError("source changed after preview; no move performed; prepare a new plan")
-    _, parent_path = checked_destination(api, step, target, results, item_id if kind == "folder" else None)
+    if not matches_source(api, step, item, results):
+        raise RuntimeError("source changed after preview; no write performed; prepare a new plan")
+    listing, parent_path = checked_destination(api, step, target, results, item_id if op == "folder-move" else None)
+    if op.endswith("rename"):
+        name = step["name"]
+        check_rename_collision(listing, kind, item_id, name)
+        result = {"id": item_id, "folder_id": source, "previous_name": item["name"], "name": name}
+        if item["name"] != name:
+            api.rename_item(kind, item_id, name)
+        checkpoint(result)
+        actual = api.find_item(source, kind, item_id)
+        if actual["name"] != name:
+            raise RuntimeError("renamed object's name did not match the approved plan")
+        path_result = {"folder_path": parent_path + [folder_identity(actual)]} if kind == "folder" else {}
+        return {**result, **path_result, "item": actual, "verified_at": observed_at()}
     if source != target:
         api.request("/v3/api/list/custom/drag", {"dst": None, "src": [{"id": item_id, "type": "doc" if kind == "document" else "folder"}], "folderId": target})
     result = {"id": item_id, "folder_id": target, "from_folder_id": source}

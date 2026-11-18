@@ -64,16 +64,59 @@ class WorkspaceAPI:
             definition = json.loads(definition)
         if not isinstance(definition, dict) or not isinstance(definition.get("nodes"), list):
             raise RuntimeError("Document definition is unavailable (possibly encrypted)")
+        directory = data.get("directory")
+        ancestors = None
+        if isinstance(directory, list) and all(
+            isinstance(folder, dict) and isinstance(folder.get("id"), str) and isinstance(folder.get("name"), str)
+            for folder in directory
+        ):
+            ancestors = [{"id": folder["id"], "name": folder["name"]} for folder in directory if folder["id"] != "0"]
+        folder_id = (ancestors[-1]["id"] if ancestors else "0") if ancestors is not None else None
         return {"id": doc_id, "source": "cloud", "observed_at": observed_at(),
-                "version": data.get("baseVersion"), "definition": definition}
+                "version": data.get("baseVersion"), "definition": definition,
+                "document": {"id": doc_id, "name": data["name"] if isinstance(data.get("name"), str) else None,
+                             "folder_id": folder_id},
+                "ancestors": ancestors, "role": data["role"] if type(data.get("role")) is int else None}
 
-    def search(self, keywords: str, folder_id: str = "0") -> dict[str, Any]:
+    def search(self, keywords: str, folder_id: str = "0", *, doc_id: str | None = None,
+               sort: str = "time") -> dict[str, Any]:
+        if not keywords.strip():
+            raise ValueError("search keywords must not be empty")
+        if sort not in {"time", "name"}:
+            raise ValueError("search sort must be time or name")
+        if doc_id is not None:
+            data = self.request("/v3/api/list/search", {"keywords": keywords, "docId": doc_id})
+            if not isinstance(data, dict):
+                raise RuntimeError("Context search returned no object")
+            documents = []
+            for item in data.get("documents", []):
+                if str(item["id"]) != doc_id or item.get("deleted"):
+                    continue
+                paths = item.get("paths") or []
+                summary = item_summary(item, "document")
+                if paths:
+                    summary["folder_id"] = str(paths[-1]["id"])
+                summary["match_count"] = item.get("total")
+                # Return IDs, not the server's HTML snippets in search output.
+                summary["matched_node_ids"] = [node["id"] for node in item.get("nodes") or [] if node.get("id")]
+                documents.append(summary)
+            return {"source": "cloud", "observed_at": observed_at(), "sort": sort,
+                    "context_doc_id": doc_id, "documents": documents, "folders": []}
         data = self.request("/v3/api/list/get", {"keywords": keywords, "folderId": folder_id})
         if not isinstance(data, dict):
             raise RuntimeError("Search returned no object")
-        return {"source": "cloud", "observed_at": observed_at(),
-                "documents": [item_summary(x, "document") for x in data.get("documents", []) if not x.get("deleted")],
-                "folders": [item_summary(x, "folder") for x in data.get("folders", []) if not x.get("deleted")]}
+
+        def matches(key: str, kind: str) -> list[dict[str, Any]]:
+            items = [item_summary(item, kind) for item in data.get(key, []) if not item.get("deleted")]
+            if sort == "name":
+                items.sort(key=lambda item: (str(item["name"]).casefold(), item["id"]))
+            else:
+                items.sort(key=lambda item: -(item["updated_at"] if isinstance(item["updated_at"], (int, float)) else -1))
+            return items
+
+        return {"source": "cloud", "observed_at": observed_at(), "sort": sort,
+                "context_folder_id": folder_id, "context_doc_id": doc_id,
+                "documents": matches("documents", "document"), "folders": matches("folders", "folder")}
 
     def find_item(self, folder_id: str, kind: str, item_id: str) -> dict[str, Any]:
         key = "documents" if kind == "document" else "folders"
@@ -83,6 +126,14 @@ class WorkspaceAPI:
         if found[0]["encrypted"]:
             raise RuntimeError("Encrypted targets are not supported")
         return found[0]
+
+    def rename_item(self, kind: str, item_id: str, name: str) -> None:
+        if kind == "document":
+            request = probe.build_rename_doc_request(item_id, name)
+            self.request(request["pathname"], request["data"])
+        else:
+            # The folder endpoint wants its own ID in both fields, not the parent's ID.
+            self.request("/v3/api/list/rename_folder", {"id": item_id, "folderId": item_id, "name": name})
 
     def upload_image(self, data: bytes) -> str:
         response = self.request("/v3/api/document/upload_img_base64", {"data": base64.b64encode(data).decode("ascii")})

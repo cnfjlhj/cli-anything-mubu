@@ -10,7 +10,7 @@ From the repository root, after installing `agent-harness/` into the project env
 cd agent-harness
 PYTHONPATH="$PWD:$PWD/cli_anything/mubu/tests" ../.venv/bin/python -m unittest \
   test_agent_harness test_agent_lab test_cli_entrypoint test_core \
-  test_markdown_fidelity test_mubu_probe test_workspace_baseline test_workspace_operations -q
+  test_markdown_fidelity test_mubu_probe test_workspace_baseline test_workspace_operations test_workspace_nodes -q
 ```
 
 This includes workspace operations, plan safety, Markdown fidelity, Skill generation, packaging layout, and the synthetic Agent lab. It does not run `test_full_e2e.py`, which needs real desktop data. For an installation check, build a wheel from clean source, install into a fresh virtual environment, run both console scripts with `workspace --help`, and check for `skills/SKILL.md` and `skills/references/basic-operations.md` in the installed package. Record fresh results separately for offline, cloud read, and approved cloud writes.

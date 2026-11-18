@@ -23,8 +23,9 @@ command -v mubu-cli
 |---|---|---|
 | 当前云端账号是否可用 | `workspace account --json` | `user.id`，不需要 token |
 | 浏览某个云端目录 | `workspace list --folder-id ID --json` | `folders[]`、`documents[]` |
-| 按关键词查云端文档/文件夹 | `workspace search '词' --folder-id ID --json` | `folders[]`、`documents[]`；不是全库正文检索，也不能代替 `list` 核实对象归属 |
-| 读取最新云端正文 | `workspace read DOC_ID --json` | `definition.nodes` 节点树 |
+| 按关键词查云端文档/文件夹 | `workspace search '词' --sort name --json` | `folders[]`、`documents[]`。普通搜索不能代替 `list` 核实对象归属 |
+| 在一篇文档中查云端正文 | `workspace search '词' --doc-id DOC_ID --json` | `documents[].match_count`、`matched_node_ids`；标题命中可能没有正文节点 |
+| 读取最新云端正文和路径 | `workspace read DOC_ID --json` | `definition.nodes`、`document.name`、`document.folder_id`、`ancestors`（根到直接父目录）和 `role` |
 | 从已有本地备份查正文 | `inspect search '词' --json` | 本地匹配，不代表全云端没有其他内容 |
 | 查看纯文字、节点 ID、父子位置 | `inspect doc-nodes DOC_ID --json` | `nodes[].node_id/text/path/child_count` |
 | 查当前每日笔记 | `discover daily-current FOLDER_REF --json` | `document.doc_id` |
@@ -45,6 +46,18 @@ command -v mubu-cli
 ## 3. 新建 Markdown 文档与文件夹
 
 先用文件写入工具保存 Markdown，例如 `/absolute/path/note.md`。整篇 Markdown 用 `workspace create-document`，不要把它塞进 `mutate --text` 变成一个大节点。
+
+同级 `#` 标题生成独立顶层节点；标题下面的列表是子节点，缩进列表生成更深层级。例如：
+
+```markdown
+# 示例甲
+- 子项甲
+  - 孙项
+
+# 示例乙
+```
+
+预览时从 `steps[].definition.nodes` 核对层级：两个顶层节点，其中只有「示例甲」有子节点。
 
 ```bash
 "$HOME/.local/bin/mubu-cli" workspace create-folder --name '资料' --folder-id '<PARENT_FOLDER_ID>' --json
@@ -67,7 +80,7 @@ command -v mubu-cli
 
 映射 URL 必须来自实际已知文档链接，例子不是可用地址。目标不明或资源缺失时先处理预览中的具体警告，不让用户删除格式来迁就工具。
 
-## 4. 移动文档或文件夹
+## 4. 移动或重命名文档、文件夹
 
 ```bash
 "$HOME/.local/bin/mubu-cli" workspace move-document '<DOC_ID>' --from-folder-id '<OLD_PARENT_ID>' --to-folder-id '<NEW_PARENT_ID>' --json
@@ -78,9 +91,18 @@ command -v mubu-cli
 
 移动保持原 ID。完成后列新旧两个目录：目标应出现在新目录对应数组中，不应仍在旧目录。不要用“复制后删除”代替移动。文件夹不能移动到自身或后代。
 
+重命名保持原 ID 和父目录。先用 `workspace list` 取对象 ID 和直接父目录，预览如下：
+
+```bash
+"$HOME/.local/bin/mubu-cli" workspace rename-document '<DOC_ID>' --from-folder-id '<PARENT_ID>' --name '新标题' --json
+"$HOME/.local/bin/mubu-cli" workspace rename-folder '<FOLDER_ID>' --from-folder-id '<PARENT_ID>' --name '新名称' --json
+```
+
+经过授权再执行。回读同一个 ID 和父目录，核对新名称；文档用 `workspace read` 再确认内容。不要以复制来改名。
+
 ## 5. 多步整理：冻结、确认、执行、读回
 
-先用文件写入工具保存 `spec.json`。它只含 `steps`；每步的 `step` 名称唯一，`op` 是以下四种之一：
+先用文件写入工具保存 `spec.json`。它只含 `steps`；每步的 `step` 名称唯一。示例包含创建和移动；也可用 `document-rename` 或 `folder-rename`，字段为 `id`、`from_folder_id`、`name`。一个对象在同一计划里最多移动或改名一次；同时需要移动和改名时，先完成并核验一项，再冻结下一项。
 
 ```json
 {
@@ -140,6 +162,14 @@ command -v mubu-cli
 默认改节点 `text`；`--field note` 改备注。先预览旧值、新值和目标，再加 `--execute`。成功检查 `response.code == 0` 且 `verification.matches_requested_text == true`。只看到退出码 0 或接口 code 0 不够。
 
 `--text` 是替换该字段的完整新值，不是局部追加；追加子项用 `create-child`。不要为了试写而写回同样文本，它仍可能推进历史版本。
+
+整字段加粗、斜体、下划线或删线用 `workspace format-node`：
+
+```bash
+"$HOME/.local/bin/mubu-cli" workspace format-node '<DOC_ID>' --node-id '<NODE_ID>' --style bold --json
+```
+
+可重复传 `--style`（`bold`、`italic`、`underline`、`strikethrough`），加 `--remove` 去掉指定样式，或用 `--field note` 改备注。仅对普通原生文本片段操作；含链接、表格或其他复杂结构时停止，不压平原文。核对 `before`、`after`、`version` 和 `execute_ready`。获授权后附加 `--expected-version <预览中的 version>` 及 `--execute`。若版本变化或缺少该文档的桌面协作上下文，先停；执行后检查 `verification.matches_requested_styles` 并按 ID 回读。
 
 ## 8. 删除节点：删除的是整棵子树
 

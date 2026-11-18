@@ -10,6 +10,7 @@ from typing import Any
 import click
 
 from cli_anything.mubu.workspace_api import WorkspaceAPI
+from cli_anything.mubu.workspace_nodes import STYLES, format_node as apply_node_style
 from cli_anything.mubu.workspace_plan import (
     FORMAT,
     apply_plan,
@@ -87,11 +88,15 @@ def read_document(doc_id: str) -> None:
 
 @workspace.command("search")
 @click.argument("keywords")
-@click.option("--folder-id", default="0", show_default=True)
+@click.option("--folder-id", help="Folder hint for the cloud backend; defaults to root.")
+@click.option("--doc-id", help="Search within this cloud document. Do not combine with --folder-id.")
+@click.option("--sort", type=click.Choice(["time", "name"]), default="time", show_default=True)
 @json_result
-def search(keywords: str, folder_id: str) -> None:
-    """Search cloud document/folder metadata; local full-text search remains inspect search."""
-    emit(WorkspaceAPI().search(keywords, folder_id))
+def search(keywords: str, folder_id: str | None, doc_id: str | None, sort: str) -> None:
+    """Search cloud metadata, or match nodes in one document with --doc-id."""
+    if doc_id is not None and folder_id is not None:
+        raise ValueError("choose either --doc-id or --folder-id")
+    emit(WorkspaceAPI().search(keywords, folder_id or "0", doc_id=doc_id, sort=sort))
 
 
 @workspace.command("account")
@@ -155,6 +160,45 @@ def move_folder(item_id: str, from_folder_id: str, to_folder_id: str, execute: b
     """Preview moving a folder; moving into itself/descendants is rejected."""
     one_step({"op": "folder-move", "id": item_id, "from_folder_id": from_folder_id,
               "to_folder_id": to_folder_id}, execute)
+
+
+def rename_options(function: Callable) -> Callable:
+    function = click.option("--execute", is_flag=True)(function)
+    function = click.option("--from-folder-id", required=True, help="Current direct parent folder ID.")(function)
+    function = click.option("--name", required=True)(function)
+    return click.argument("item_id")(function)
+
+
+@workspace.command("rename-document")
+@rename_options
+@json_result
+def rename_document(item_id: str, name: str, from_folder_id: str, execute: bool) -> None:
+    """Preview renaming a document in its current folder; retain its ID."""
+    one_step({"op": "document-rename", "id": item_id, "name": name, "from_folder_id": from_folder_id}, execute)
+
+
+@workspace.command("rename-folder")
+@rename_options
+@json_result
+def rename_folder(item_id: str, name: str, from_folder_id: str, execute: bool) -> None:
+    """Preview renaming a folder in place; retain its ID and contents."""
+    one_step({"op": "folder-rename", "id": item_id, "name": name, "from_folder_id": from_folder_id}, execute)
+
+
+@workspace.command("format-node")
+@click.argument("doc_id")
+@click.option("--node-id", required=True)
+@click.option("--field", type=click.Choice(["text", "note"]), default="text", show_default=True)
+@click.option("--style", type=click.Choice(STYLES), multiple=True, required=True)
+@click.option("--remove", is_flag=True, help="Remove the specified styles instead of adding them.")
+@click.option("--expected-version", type=int, help="Use the document version returned by the preview.")
+@click.option("--execute", is_flag=True)
+@json_result
+def format_node(doc_id: str, node_id: str, field: str, style: tuple[str, ...], remove: bool,
+                expected_version: int | None, execute: bool) -> None:
+    """Preview styling a whole node field without changing its text."""
+    emit(apply_node_style(WorkspaceAPI(), doc_id, node_id, field, style,
+                          remove=remove, expected_version=expected_version, execute=execute))
 
 
 @workspace.command("plan")
