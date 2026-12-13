@@ -76,7 +76,8 @@ via `tests/` at the project root through `_canonical_loader.py`.
 
 - All live mutations default to **dry-run**. Pass `--execute` to apply.
 - Inspect before mutate: verify the target node exists and matches expectations.
-- The project does not store or transmit credentials beyond the local Mubu desktop session.
+- Cloud commands read desktop login data and send authentication headers to the Mubu API (or a configured API host). Use only a trusted destination and do not disclose credentials.
+- Some commands persist arguments, including preview inputs, in local session history. REPL/shell history and process listings can also expose inputs; plan and progress files can contain note content. Protect these files and directories, and do not commit them.
 
 ## Code Style
 

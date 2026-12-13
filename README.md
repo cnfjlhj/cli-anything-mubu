@@ -29,10 +29,18 @@ python3 -m venv .venv
 
 `mubu-cli` 是主入口；`cli-anything-mubu` 和 `python -m cli_anything.mubu` 是兼容入口。不带参数会进入 REPL；脚本和 Agent 应使用 `--help` 或具体子命令。
 
+安装 Python 包只会把 Skill 文件随包提供，并不保证你的 Agent 自动发现它。请按所用 Agent 的说明注册 [Skill 目录](agent-harness/cli_anything/mubu/skills/)，同时保留其中的 `references/`。手册中使用的 `$HOME/.local/bin/mubu-cli` 是一种示例路径；如果按上面的虚拟环境方式安装，请在仓库目录改用 `.venv/bin/mubu-cli`，或使用已核实的绝对路径，避免误用其他版本。
+
+## 隐私与认证
+
+云端命令会读取本机桌面端登录信息，并将认证信息发送给幕布 API；自定义 API 地址也会收到这些信息，只应使用可信地址。不要在报告或日志中公开认证数据。
+
+部分命令会把参数写入本地会话历史，预览也可能如此；参数可能含搜索词、文档标识或节点正文。REPL、shell 和操作系统进程列表也可能暴露输入；计划及进度文件可能包含笔记内容。请在受信任的私有环境中运行，保护状态目录及文件，并避免将它们加入版本控制。可用 `mubu-cli session state-path` 查看会话状态文件位置；文件访问权限受系统配置和 umask 影响，不应假定总是私有。
+
 ## 项目布局
 
 canonical 源码和配套 Skill 位于 `agent-harness/`；仓库根目录保留兼容入口。构建和测试说明见 [CONTRIBUTING.md](CONTRIBUTING.md)。本项目沿用 [CLI-Anything](https://github.com/HKUDS/CLI-Anything) 的 harness 布局（[上游 PR #99](https://github.com/HKUDS/CLI-Anything/pull/99)）。
 
 ## License
 
-MIT
+本项目自有部分按 [MIT](LICENSE) 分发；包含的第三方代码适用其原许可证。`agent-harness/cli_anything/mubu/utils/repl_skin.py` 与 [CLI-Anything 上游组件](https://github.com/HKUDS/CLI-Anything/blob/5ebde79f23/cli-anything-plugin/repl_skin.py)一致，保留其 Apache-2.0 许可证：[LICENSE-APACHE-2.0](LICENSE-APACHE-2.0)。上游许可证声明的版权归属为 Copyright 2026 HKUDS CLI-Anything Team。

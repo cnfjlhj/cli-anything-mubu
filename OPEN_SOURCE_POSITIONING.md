@@ -32,7 +32,7 @@ As of 2026-03-18:
 - PR URL: `https://github.com/HKUDS/CLI-Anything/pull/99`
 - independent repo: `https://github.com/cnfjlhj/cli-anything-mubu`
 
-If the PR is merged later, update the wording from "submitted upstream" to "merged upstream".
+The upstream PR was merged on 2026-03-18.
 
 ## Short External Copy
 
@@ -42,15 +42,15 @@ If the PR is merged later, update the wording from "submitted upstream" to "merg
 
 ### Two-line pitch
 
-I built `mubu-cli`, an open source Mubu bridge that turns a local Mubu desktop session into an agent-usable CLI with dry-run-first live edits. The same compatibility harness is also being contributed upstream to CLI-Anything.
+I built `mubu-cli`, an open source Mubu bridge that turns a local Mubu desktop session into an agent-usable CLI with dry-run-first live edits. The compatibility harness was merged upstream into CLI-Anything.
 
 ### GitHub / portfolio blurb
 
-Built and open-sourced `mubu-cli`, a Mubu desktop bridge with local discovery, live node inspection, and atomic dry-run-first mutations (`update-text`, `create-child`, `delete-node`). Also contributed the compatibility harness upstream to CLI-Anything as a new software CLI.
+Built and open-sourced `mubu-cli`, a Mubu desktop bridge with local discovery, live node inspection, and dry-run-first mutations (`update-text`, `create-child`, `delete-node`). The compatibility harness was merged upstream into CLI-Anything as a new software CLI.
 
 ### Social post version
 
-I open-sourced `mubu-cli`, a Mubu bridge for agent workflows. It can inspect local desktop data, resolve current daily notes, enumerate live nodes, and perform dry-run-first atomic edits. I also submitted the compatibility harness upstream to CLI-Anything.
+I open-sourced `mubu-cli`, a Mubu bridge for agent workflows. It can inspect local desktop data, resolve current daily notes, enumerate live nodes, and perform dry-run-first edits. The compatibility harness was merged upstream into CLI-Anything.
 
 ## Recommended Claims
 
