@@ -156,7 +156,7 @@ def extract_plain_text(value: Any) -> str:
 
 
 def load_json(path: Path) -> dict[str, Any]:
-    return json.loads(path.read_text(errors="replace"))
+    return json.loads(path.read_text(encoding="utf-8-sig", errors="replace"))
 
 
 def post_json(
@@ -871,6 +871,101 @@ def load_latest_backups(root: Path = DEFAULT_BACKUP_ROOT) -> list[dict[str, Any]
     return documents
 
 
+
+def snapshot_diff(
+    root: Path,
+    doc_id: str,
+    *,
+    previous: int = 1,
+    limit: int = 20,
+    include_text: bool = False,
+) -> dict[str, Any]:
+    """Compare two local snapshots by stable node ID, without contacting Mubu."""
+    if previous < 1 or limit < 0:
+        raise ValueError("previous must be >= 1 and limit must be >= 0")
+    doc_dir = next(
+        (candidate for candidate in root.iterdir()
+         if candidate.is_dir() and candidate.name == doc_id),
+        None,
+    ) if root.is_dir() else None
+    if doc_dir is None:
+        raise ValueError(f"backup document not found: {doc_id}")
+    files = sorted(
+        doc_dir.glob("*.json"),
+        key=lambda candidate: (candidate.stat().st_mtime_ns, candidate.name),
+        reverse=True,
+    )
+    if len(files) <= previous:
+        raise ValueError(f"document needs at least {previous + 1} backup snapshots")
+    older, newer = files[previous], files[0]
+
+    def index(path: Path) -> dict[str, dict[str, Any]]:
+        data = load_json(path)
+        if not isinstance(data, dict) or not isinstance(data.get("nodes"), list):
+            raise ValueError("backup does not contain a node tree")
+        nodes: dict[str, dict[str, Any]] = {}
+        path_ids: dict[tuple[int, ...], str] = {}
+        for node_path, node in iter_nodes(data["nodes"]):
+            node_id = node.get("id")
+            if not isinstance(node_id, str) or not node_id or node_id in nodes:
+                raise ValueError("snapshot has missing or duplicate node IDs; cannot compare safely")
+            path_ids[node_path] = node_id
+            nodes[node_id] = {
+                "path": list(node_path),
+                "parent_id": path_ids.get(node_path[:-1]),
+                "text": extract_plain_text(node.get("text")),
+                "note": extract_plain_text(node.get("note")),
+            }
+        return nodes
+
+    before, after = index(older), index(newer)
+    counts = {"added": 0, "removed": 0, "edited": 0, "reparented": 0}
+    changes: list[dict[str, Any]] = []
+    # Preserve tree order; a sibling insertion is not itself a reparenting.
+    for node_id in dict.fromkeys([*after, *before]):
+        old, new = before.get(node_id), after.get(node_id)
+        kinds = []
+        if old is None:
+            kinds.append("added")
+        elif new is None:
+            kinds.append("removed")
+        else:
+            if (old["text"], old["note"]) != (new["text"], new["note"]):
+                kinds.append("edited")
+            if old["parent_id"] != new["parent_id"]:
+                kinds.append("reparented")
+        if not kinds:
+            continue
+        for kind in kinds:
+            counts[kind] += 1
+        change: dict[str, Any] = {"node_id": node_id, "kinds": kinds}
+        for label, entry in (("before", old), ("after", new)):
+            if entry is None:
+                change[label] = None
+                continue
+            details = {key: entry[key] for key in ("path", "parent_id")}
+            if include_text:
+                details.update(text=entry["text"], note=entry["note"])
+            change[label] = details
+        changes.append(change)
+
+    def snapshot_info(path: Path) -> dict[str, Any]:
+        return {"filename": path.name, "modified_at_iso": timestamp_ms_to_iso(int(path.stat().st_mtime * 1000))}
+
+    return {
+        "doc_id": doc_id,
+        "source": "local_backup",
+        "before": snapshot_info(older),
+        "after": snapshot_info(newer),
+        "counts": counts,
+        "changed_nodes": len(changes),
+        "truncated": len(changes) > limit,
+        "changes": changes[:limit],
+        "text_included": include_text,
+        "comparison_scope": "plain text, notes and parent changes; not rich-text styling or sibling reordering",
+    }
+
+
 def extract_doc_links(value: Any) -> list[dict[str, Any]]:
     if not isinstance(value, str):
         return []
@@ -1034,11 +1129,15 @@ def recent_documents(
 
     recent = list(activity.values())
     for item in recent:
+        # File stat timestamps are seconds (usually floats); metadata and log
+        # timestamps are epoch milliseconds. Normalise before ranking.
+        backup_seconds = item.get("backup_modified_at")
+        backup_ms = int(backup_seconds * 1000) if backup_seconds is not None else None
         item["sort_ts"] = max(
             numeric_values(
                 item.get("last_event_at"),
                 item.get("updated_at"),
-                item.get("backup_modified_at"),
+                backup_ms,
                 item.get("created_at"),
             ),
             default=0,
@@ -1050,8 +1149,8 @@ def recent_documents(
             item["created_at_iso"] = timestamp_ms_to_iso(item.get("created_at"))
         if item.get("updated_at") is not None:
             item["updated_at_iso"] = timestamp_ms_to_iso(item.get("updated_at"))
-        if item.get("backup_modified_at") is not None:
-            item["backup_modified_at_iso"] = timestamp_ms_to_iso(int(item.get("backup_modified_at") * 1000))
+        if backup_ms is not None:
+            item["backup_modified_at_iso"] = timestamp_ms_to_iso(backup_ms)
 
     recent.sort(key=lambda item: item.get("sort_ts", 0), reverse=True)
     if limit is not None:
@@ -2067,6 +2166,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     docs_parser = subparsers.add_parser("docs", help="List latest known document snapshots from local backups.")
     docs_parser.add_argument("--root", type=Path, default=DEFAULT_BACKUP_ROOT)
+    docs_parser.add_argument("--storage-root", type=Path, default=DEFAULT_STORAGE_ROOT)
+    docs_parser.add_argument("--log-root", type=Path, default=DEFAULT_LOG_ROOT)
     docs_parser.add_argument("--limit", type=int, default=20)
     docs_parser.add_argument("--json", action="store_true")
 
@@ -2081,6 +2182,14 @@ def build_parser() -> argparse.ArgumentParser:
     search_parser.add_argument("--root", type=Path, default=DEFAULT_BACKUP_ROOT)
     search_parser.add_argument("--limit", type=int, default=20)
     search_parser.add_argument("--json", action="store_true")
+
+    snapshot_parser = subparsers.add_parser("snapshot-diff", help="Compare recent local backup snapshots by node ID.")
+    snapshot_parser.add_argument("doc_id")
+    snapshot_parser.add_argument("--root", type=Path, default=DEFAULT_BACKUP_ROOT)
+    snapshot_parser.add_argument("--previous", type=int, default=1, help="Which older snapshot to compare with the newest (1 = immediately previous).")
+    snapshot_parser.add_argument("--limit", type=int, default=20, help="Maximum changed nodes to return; counts remain complete.")
+    snapshot_parser.add_argument("--include-text", action="store_true", help="Include private before/after plain text and notes.")
+    snapshot_parser.add_argument("--json", action="store_true")
 
     changes_parser = subparsers.add_parser("changes", help="Parse recent client-sync change events from local logs.")
     changes_parser.add_argument("--log-root", type=Path, default=DEFAULT_LOG_ROOT)
@@ -2231,10 +2340,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "docs":
         documents = load_latest_backups(args.root)
+        metas = load_document_metas(args.storage_root, log_root=args.log_root)
+        title_lookup = {meta["doc_id"]: meta.get("title") for meta in metas if meta.get("doc_id")}
         payload = [
             {
                 "doc_id": item["doc_id"],
-                "title": item["title"],
+                "title": title_lookup.get(item["doc_id"]) or item["title"],
+                "title_source": "metadata" if title_lookup.get(item["doc_id"]) else "first_node",
                 "backup_file": item["backup_file"],
                 "modified_at": item["modified_at"],
             }
@@ -2266,6 +2378,14 @@ def main(argv: list[str] | None = None) -> int:
         metas = load_document_metas(DEFAULT_STORAGE_ROOT, log_root=DEFAULT_LOG_ROOT)
         title_lookup = {meta["doc_id"]: meta.get("title") for meta in metas if meta.get("doc_id")}
         payload = search_documents(documents, args.query, limit=args.limit, title_lookup=title_lookup)
+        dump_output(payload, args.json)
+        return 0
+
+    if args.command == "snapshot-diff":
+        try:
+            payload = snapshot_diff(args.root, args.doc_id, previous=args.previous, limit=args.limit, include_text=args.include_text)
+        except (ValueError, OSError) as exc:
+            parser.error(str(exc))
         dump_output(payload, args.json)
         return 0
 

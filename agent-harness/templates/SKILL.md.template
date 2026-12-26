@@ -61,15 +61,15 @@ description: >-
 
 | Command | 用途 |
 |---|---|
-| `docs` | 本地已有文档快照。 |
+| `docs` | 本地已有文档快照；优先文档元数据标题，缺失时标明首节点标题。 |
 | `folders` | 本地可解析目录元数据。 |
-| `recent` | 最近活动。 |
+| `recent` | 按统一时间单位列出最近活动。 |
 | `daily-current` | 解析当前每日文档。 |
 | `path-docs` | 根据已有路径查文档。 |
 
 ### Inspect
 
-使用 `inspect search` 进行本地备份正文检索；使用 `inspect links` 提取已有链接；写节点前用 `inspect doc-nodes` 查看最新目标，明确区分本地与云端结果。
+使用 `inspect search` 进行本地备份正文检索；使用 `inspect links` 提取已有链接；使用 `inspect snapshot-diff DOC_ID --json` 比较最近两个本地快照，默认只返回变化节点 ID、父节点和计数，需要正文时才加 `--include-text`。快照不是实时云端状态；写节点前仍需用 `inspect doc-nodes` 查看最新目标。
 
 ### Mutate
 
