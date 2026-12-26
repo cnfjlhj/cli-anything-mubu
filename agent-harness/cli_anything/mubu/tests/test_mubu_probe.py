@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
 from datetime import date
@@ -35,8 +36,10 @@ from mubu_probe import (
     parse_daily_title_date,
     parent_context_for_path,
     parse_client_sync_line,
+    recent_documents,
     resolve_document_reference,
     search_documents,
+    snapshot_diff,
     show_document_by_reference,
 )
 
@@ -75,6 +78,118 @@ class BackupLoadingTests(unittest.TestCase):
             self.assertEqual(docs[0]["doc_id"], "docA")
             self.assertTrue(docs[0]["backup_file"].endswith("11'00.json"))
             self.assertEqual(docs[0]["title"], "新")
+
+
+class RecentBackupTests(unittest.TestCase):
+    def test_recent_uses_backup_mtime_in_milliseconds(self):
+        backups = [
+            {"doc_id": "fresh", "title": "Fresh", "modified_at": 1_800_000_000.125},
+            {"doc_id": "mixed", "title": "Mixed", "modified_at": 1_800_000_001.5},
+        ]
+        metas = [
+            {"doc_id": "old", "title": "Old", "updated_at": 1_799_999_999_000},
+            {"doc_id": "mixed", "title": "Mixed", "updated_at": 1_799_999_990_000},
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rows = recent_documents(backups, metas, [], log_root=Path(tmpdir))
+        self.assertEqual([r["doc_id"] for r in rows], ["mixed", "fresh", "old"])
+        self.assertEqual(rows[0]["sort_ts"], 1_800_000_001_500)
+        self.assertEqual(rows[1]["sort_ts"], 1_800_000_000_125)
+        self.assertEqual(rows[0]["backup_modified_at"], 1_800_000_001.5)
+
+    def test_docs_command_uses_metadata_title_for_shared_template(self):
+        docs = [
+            {"doc_id": "a", "title": "Template", "backup_file": "a.json", "modified_at": 2},
+            {"doc_id": "b", "title": "Template", "backup_file": "b.json", "modified_at": 1},
+            {"doc_id": "c", "title": "Local heading", "backup_file": "c.json", "modified_at": 0},
+        ]
+        metas = [{"doc_id": "a", "title": "Day A"}, {"doc_id": "b", "title": "Day B"}]
+        stdout = io.StringIO()
+        with (
+            mock.patch("mubu_probe.load_latest_backups", return_value=docs),
+            mock.patch("mubu_probe.load_document_metas", return_value=metas),
+            contextlib.redirect_stdout(stdout),
+        ):
+            result = main(["docs", "--json"])
+        self.assertEqual(result, 0)
+        rows = json.loads(stdout.getvalue())
+        self.assertEqual([r["title"] for r in rows], ["Day A", "Day B", "Local heading"])
+        self.assertEqual([r["title_source"] for r in rows], ["metadata", "metadata", "first_node"])
+
+
+class SnapshotDiffTests(unittest.TestCase):
+    def write(self, directory, name, nodes, mtime):
+        path = directory / name
+        path.write_text(json.dumps({"nodes": nodes}, ensure_ascii=False), encoding="utf-8-sig")
+        os.utime(path, (mtime, mtime))
+        return path
+
+    def test_local_snapshots_report_only_real_node_changes_by_default(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            doc = root / "docA"
+            doc.mkdir()
+            self.write(doc, "old.json", [
+                {"id": "stable", "text": "旧内容"},
+                {"id": "removed", "text": "private removed"},
+                {"id": "parent", "text": "parent", "children": [{"id": "moved", "text": "move me"}]},
+                {"id": "untouched", "text": "unchanged"},
+            ], 1_800_000_000)
+            self.write(doc, "new.json", [
+                {"id": "added", "text": "private added"},
+                {"id": "stable", "text": "新内容"},
+                {"id": "parent", "text": "parent", "children": []},
+                {"id": "moved", "text": "move me"},
+                {"id": "untouched", "text": "unchanged"},
+            ], 1_800_000_001)
+            result = snapshot_diff(root, "docA")
+            self.assertEqual(result["counts"], {"added": 1, "removed": 1, "edited": 1, "reparented": 1})
+            self.assertEqual(result["changed_nodes"], 4)
+            self.assertNotIn("private", json.dumps(result))
+            self.assertNotIn("旧内容", json.dumps(result, ensure_ascii=False))
+            self.assertEqual(result["before"]["filename"], "old.json")
+            self.assertEqual(result["after"]["filename"], "new.json")
+            with_text = snapshot_diff(root, "docA", include_text=True, limit=2)
+            self.assertEqual(with_text["changed_nodes"], 4)
+            self.assertTrue(with_text["truncated"])
+            self.assertEqual(len(with_text["changes"]), 2)
+            edited = next(c for c in with_text["changes"] if c["node_id"] == "stable")
+            self.assertEqual(edited["before"]["text"], "旧内容")
+            self.assertEqual(edited["after"]["text"], "新内容")
+
+    def test_previous_and_invalid_snapshot_inputs(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            doc = root / "docA"
+            doc.mkdir()
+            self.write(doc, "one.json", [{"id": "a", "text": "one"}], 1)
+            self.write(doc, "two.json", [{"id": "a", "text": "two"}], 2)
+            self.write(doc, "three.json", [{"id": "a", "text": "two"}], 3)
+            self.assertEqual(snapshot_diff(root, "docA")["changed_nodes"], 0)
+            self.assertEqual(snapshot_diff(root, "docA", previous=2)["counts"]["edited"], 1)
+            with self.assertRaises(ValueError):
+                snapshot_diff(root, "../docA")
+            with self.assertRaises(ValueError):
+                snapshot_diff(root, "docA", previous=3)
+            with self.assertRaises(ValueError):
+                snapshot_diff(root, "docA", limit=-1)
+            self.write(doc, "duplicate.json", [{"id": "a"}, {"id": "a"}], 4)
+            with self.assertRaisesRegex(ValueError, "duplicate node IDs"):
+                snapshot_diff(root, "docA")
+
+    def test_probe_snapshot_diff_json(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            doc = root / "docA"
+            doc.mkdir()
+            self.write(doc, "a.json", [{"id": "n", "text": "first"}], 1)
+            self.write(doc, "b.json", [{"id": "n", "text": "second"}], 2)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(main(["snapshot-diff", "docA", "--root", str(root), "--json"]), 0)
+            payload = json.loads(out.getvalue())
+            self.assertEqual(payload["counts"]["edited"], 1)
+            self.assertFalse(payload["text_included"])
 
 
 class SearchTests(unittest.TestCase):

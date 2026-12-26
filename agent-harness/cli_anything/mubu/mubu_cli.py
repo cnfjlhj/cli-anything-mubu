@@ -32,6 +32,7 @@ INSPECT_COMMANDS = {
     "show": "Show the latest backup tree for one document.",
     "search": "Search latest backups for matching node text or note content.",
     "changes": "Parse recent client-sync change events from local logs.",
+    "snapshot-diff": "Compare recent local backup snapshots by node ID.",
     "links": "Extract outbound Mubu document links from one document backup.",
     "open-path": "Open one document by full path, suffix path, title, or doc id.",
     "doc-nodes": "List live document nodes with node ids and update-target paths.",
@@ -1080,6 +1081,14 @@ def show(ctx: click.Context, probe_args: tuple[str, ...]) -> int:
 def search(ctx: click.Context, probe_args: tuple[str, ...]) -> int:
     """Search latest backups for matching node text or note content."""
     return invoke_probe_command(ctx, "search", probe_args)
+
+
+@inspect.command("snapshot-diff", context_settings=CONTEXT_SETTINGS, add_help_option=False)
+@click.argument("probe_args", nargs=-1, type=click.UNPROCESSED)
+@click.pass_context
+def compare_snapshots(ctx: click.Context, probe_args: tuple[str, ...]) -> int:
+    """Compare recent local backup snapshots by node ID."""
+    return invoke_probe_command(ctx, "snapshot-diff", probe_args)
 
 
 @inspect.command("changes", context_settings=CONTEXT_SETTINGS, add_help_option=False)

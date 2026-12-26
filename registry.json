@@ -28,6 +28,7 @@
       "show",
       "search",
       "changes",
+      "snapshot-diff",
       "links",
       "open-path",
       "doc-nodes",
